@@ -49,29 +49,41 @@ def key(*keys):
     time.sleep(.4)
 
 def hierarchy():
-    cmd('shell','uiautomator','dump','/sdcard/unifiedtv-window.xml')
-    return cmd('exec-out','cat','/sdcard/unifiedtv-window.xml')
+    # A cold UHD emulator can still be handing off from the system launcher.
+    # Use a fresh path per attempt so an unsuccessful dump cannot reuse stale focus.
+    for attempt in range(4):
+        if attempt:
+            time.sleep(.75)
+        path = f'/data/local/tmp/unifiedtv-window-{time.monotonic_ns()}.xml'
+        result = cmd('shell', 'uiautomator', 'dump', path)
+        xml = cmd('exec-out', 'cat', path)
+        try:
+            nodes = list(ET.fromstring(xml).iter('node'))
+        except ET.ParseError as exc:
+            reason = f'{exc}: {result[:120]!r} {xml[:120]!r}'
+            continue
+        if any(node.get('package') == pkg for node in nodes):
+            return xml, nodes
+        reason = 'UnifiedTV window is not visible'
+    raise AssertionError('Cannot capture the active window: ' + reason)
 
 def await_text(label):
     for _ in range(5):
-        xml = hierarchy()
-        if any(x.get('text') == label and int(re.match(r'\[(\d+),', x.get('bounds', '[0,0]'))[1]) > expected_size[0]*.2 for x in ET.fromstring(xml).iter('node')):
+        _, nodes = hierarchy()
+        if any(x.get('text') == label and int(re.match(r'\[(\d+),', x.get('bounds', '[0,0]'))[1]) > expected_size[0]*.2 for x in nodes):
             return
         time.sleep(1)
     raise AssertionError('Expected screen heading: '+label)
 
 def capture(name):
     time.sleep(.5)
+    xml, nodes = hierarchy()
     png = cmd('exec-out','screencap','-p')
     actual = struct.unpack('>II',png[16:24])
     if actual != expected_size:
         raise AssertionError(f'{name}: expected {expected_size}, got PNG {actual}')
     (a.output/(name+'.png')).write_bytes(png)
-    xml = hierarchy()
     (a.output/(name+'.xml')).write_bytes(xml)
-    nodes = list(ET.fromstring(xml).iter('node'))
-    if not any(x.get('package') == pkg for x in nodes):
-        raise AssertionError(name+': UnifiedTV window is not visible')
     focus = [x.attrib for x in nodes if x.get('focused') == 'true']
     if not focus:
         raise AssertionError(name+': DPAD focus is not visible')
@@ -147,7 +159,7 @@ def check_catalog_navigation():
              b'<boolean name="continue_home" value="false" />'
              b'<string name="tmdb_v3_api_key">offline-fixture</string></map>')
     cmd('shell', f"run-as {pkg} sh -c 'cat > shared_prefs/unifiedtv_catalog.xml'", input_data=prefs)
-    cmd('shell', 'am', 'start', '-n', component)
+    cmd('shell', 'am', 'start', '-W', '-n', component)
     time.sleep(2)
     for name, direction, expected in [
             ('watch', 22, 'Ver ahora · Prueba 1'), ('info', 22, 'Más información · Prueba 1'),
@@ -216,7 +228,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                 input_data=prefs)
             for page in ['HOME','MOVIES','SERIES','WATCH','SEARCH','APPS','LIVE']:
                 cmd('shell','am','force-stop',pkg)
-                cmd('shell','am','start','-n',component)
+                cmd('shell','am','start','-W','-n',component)
                 time.sleep(1)
                 index = ['HOME','MOVIES','SERIES','SEARCH','WATCH','APPS','LIVE'].index(page)
                 if index:
@@ -228,7 +240,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
             if width == 1920:
                 # A fresh bridge instance must receive the explicit settings action.
                 cmd('shell','am','force-stop',pkg)
-                cmd('shell','am','start','-n',component,'-a','com.gathin.tvhome.action.LAUNCHER_SETTINGS')
+                cmd('shell','am','start','-W','-n',component,'-a','com.gathin.tvhome.action.LAUNCHER_SETTINGS')
                 headings = ['Apariencia','Catálogo','Plataformas','Seguir viendo',
                             'Actualizaciones','Permisos y funcionamiento','Recuperación','Información']
                 sections = ['appearance','catalog','platforms','watch','updates','permissions','recovery','about']
