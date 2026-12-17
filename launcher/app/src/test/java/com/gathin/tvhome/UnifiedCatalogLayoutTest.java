@@ -51,8 +51,7 @@ public class UnifiedCatalogLayoutTest {
             assertTrue(6 * cellWidth <= usable);
             assertTrue(7 * cellWidth > usable);
             assertEquals(Math.round(width * 9f / 16f), height);
-            assertTrue(UnifiedCatalogLayout.appCardHeightDp(width) > height);
-            assertEquals(UnifiedCatalogLayout.appCardHeightDp(width)
+            assertEquals(height
                     + UnifiedCatalogLayout.APP_FOCUS_INSET_TOP_DP
                     + UnifiedCatalogLayout.APP_FOCUS_INSET_BOTTOM_DP,
                     UnifiedCatalogLayout.appRowStrideDp(width));

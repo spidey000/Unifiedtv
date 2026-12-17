@@ -100,6 +100,19 @@ final class StreamUi {
         return view;
     }
 
+    // Use subdued colors for apps that only provide an icon or a wordmark.
+    private static final int[] APP_BANNER_COLORS = {
+            0xFF344666, 0xFF4E3E63, 0xFF2C5156, 0xFF514639
+    };
+
+    static GradientDrawable appBannerBackground(Context c, String packageName) {
+        int color = APP_BANNER_COLORS[Math.floorMod(packageName.hashCode(), APP_BANNER_COLORS.length)];
+        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{color, 0xFF19191E});
+        background.setCornerRadius(dp(c, 10));
+        return background;
+    }
+
     static GradientDrawable shape(Context c, int color, int radius, int stroke) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);

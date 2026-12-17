@@ -16,8 +16,8 @@ un navegador ni se copian recursos de marca desde ejemplos web.
 ## Decisiones aplicadas
 
 1. Seis columnas **fijas**, filas ilimitadas y un solo `ScrollView` **vertical**; ninguna carátula dispara scroll horizontal.
-2. Cada miniatura ocupa un rectángulo **16:9**, preferentemente el banner de la actividad de Android TV, seguido por el banner de la aplicación. Si no existe, icono cuadrado centrado con `FIT_CENTER`; nunca deformar el logo.
-3. El nombre aparece en una línea legible y truncada debajo del banner; contenido accesible con la etiqueta completa.
+2. Cada miniatura ocupa un rectángulo **16:9**, preferentemente el banner de la actividad de Android TV, seguido por el banner de la aplicación. Si no existe, usa la marca incluida o el icono centrado sobre un fondo con un degradado discreto.
+3. El nombre aparece en una línea legible y truncada en el borde inferior del banner sobre un degradado oscuro; contenido accesible con la etiqueta completa.
 4. Superficie de vidrio oscuro, radio moderado, contorno blanco en foco y zoom leve, reservando margen físico para que las tarjetas no se solapen.
 5. Navegación: `RIGHT` desde la sección del rail entra al primer icono; `LEFT/RIGHT` entre apps de una fila; `UP/DOWN` por filas con scroll automático; `OK` abre la app instalada; botones de gestión después del grid; `BACK` mantiene la navegación de la pantalla.
 6. Carga diferida de banners cercanos a la zona visible; la enumeración del PackageManager y la lectura de recursos se hacen fuera del hilo principal.
