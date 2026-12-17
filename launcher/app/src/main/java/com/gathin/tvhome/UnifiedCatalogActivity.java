@@ -4,7 +4,6 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
-import android.content.ComponentName;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
@@ -1513,7 +1512,6 @@ public final class UnifiedCatalogActivity extends Activity {
                 getResources().getConfiguration().screenWidthDp - 2 * StreamUi.SAFE_HORIZONTAL_DP,
                 RAIL_COLLAPSED, CONTENT_START, CONTENT_END);
         int bannerHeight = UnifiedCatalogLayout.appBannerHeightDp(bannerWidth);
-        int cardHeight = UnifiedCatalogLayout.appCardHeightDp(bannerWidth);
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(UnifiedCatalogLayout.COLUMNS);
         grid.setOrientation(GridLayout.HORIZONTAL);
@@ -1569,7 +1567,7 @@ public final class UnifiedCatalogActivity extends Activity {
                     GridLayout.LayoutParams tile = new GridLayout.LayoutParams(
                             GridLayout.spec(UnifiedCatalogLayout.row(i)), GridLayout.spec(column));
                     tile.width = dp(bannerWidth);
-                    tile.height = dp(cardHeight);
+                    tile.height = dp(bannerHeight);
                     tile.setMargins(dp(UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP),
                             dp(UnifiedCatalogLayout.APP_FOCUS_INSET_TOP_DP),
                             dp(UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP
@@ -1578,58 +1576,58 @@ public final class UnifiedCatalogActivity extends Activity {
                     grid.addView(card, tile);
                     if (column == 0) leftToRail(card);
 
-                    ImageView artwork = new ImageView(this);
-                    artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    artwork.setBackgroundColor(0xFF24242C);
-                    artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    card.addView(artwork, new FrameLayout.LayoutParams(-1, dp(bannerHeight),
-                            Gravity.TOP));
-                    TextView label = singleLine(appName, 11, StreamUi.WHITE, true);
-                    label.setGravity(Gravity.CENTER);
-                    label.setPadding(dp(3), 0, dp(3), 0);
+                    int captionHeight = Math.min(34, Math.max(12, bannerHeight * 2 / 5));
+                    ImageView artwork = tileArt(card);
+                    artwork.setBackground(StreamUi.appBannerBackground(this, packageName));
+                    TextView label = singleLine(appName, bannerHeight < 38 ? 8 : 10,
+                            StreamUi.WHITE, true);
+                    label.setGravity(Gravity.BOTTOM | Gravity.START);
+                    int inset = Math.min(9, bannerWidth / 10);
+                    label.setPadding(dp(inset), 0, dp(inset), dp(bannerHeight < 38 ? 2 : 5));
+                    label.setIncludeFontPadding(false);
+                    label.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{Color.TRANSPARENT, 0xC40B0B11, 0xF20B0B11}));
                     label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    card.addView(label, new FrameLayout.LayoutParams(-1,
-                            dp(UnifiedCatalogLayout.APP_LABEL_HEIGHT_DP), Gravity.BOTTOM));
+                    card.addView(label, new FrameLayout.LayoutParams(-1, dp(captionHeight),
+                            Gravity.BOTTOM));
                     cards.add(card);
-
-                    int wordmark = UnifiedProviderWordmarks.forPackage(packageName);
-                    if (wordmark != 0) {
-                        // Use a full-name branded banner even when Android only offers a square icon.
-                        artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                        artwork.setPadding(dp(14), dp(7), dp(14), dp(7));
-                        artwork.setImageResource(wordmark);
-                        UnifiedProviderWordmarks.applyTint(artwork, wordmark);
-                        loads.add(() -> { }); // Local bitmap: ready without an async fetch.
-                    } else loads.add(once(() -> art.execute(() -> {
-                        if (revision != stamp) return;
-                        Drawable loaded = null;
-                        try {
-                            loaded = manager.getActivityBanner(new ComponentName(
-                                    packageName, app.activityInfo.name));
-                        } catch (PackageManager.NameNotFoundException ignored) { }
-                        if (loaded == null) {
-                            try { loaded = manager.getApplicationBanner(packageName); }
-                            catch (PackageManager.NameNotFoundException ignored) { }
-                        }
-                        boolean hasBanner = loaded != null;
-                        if (!hasBanner) loaded = app.loadIcon(manager);
-                        final Drawable image = loaded;
-                        runOnUiThread(() -> {
-                            if (!live(stamp) || grid.getParent() == null) return;
-                            artwork.setImageDrawable(image);
-                            if (!hasBanner) {
-                                // A square icon must not stretch into a 16:9 banner.
-                                artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                                artwork.setPadding(dp(18), dp(6), dp(18), dp(6));
-                            }
-                        });
-                    })));
+                    loads.add(once(() -> loadAppBanner(stamp, manager, app, artwork,
+                            bannerWidth, bannerHeight, captionHeight)));
                 }
                 // LEFT/RIGHT stay within each row; DOWN scrolls to the next six apps.
-                connectGridFocus(cards, loads, 1.035f);
+                connectGridFocus(cards, loads, 1.045f);
                 routes.get(page).setNextFocusRightId(cards.get(0).getId());
                 loadGridOnScroll(grid, loads,
                         UnifiedCatalogLayout.appRowStrideDp(bannerWidth));
+            });
+        });
+    }
+
+    private void loadAppBanner(int stamp, PackageManager manager, ResolveInfo app,
+                               ImageView artwork, int width, int height, int captionHeight) {
+        art.execute(() -> {
+            if (revision != stamp) return;
+            String packageName = app.activityInfo.packageName;
+            Drawable banner = app.activityInfo.loadBanner(manager);
+            int wordmark = banner == null ? UnifiedProviderWordmarks.forPackage(packageName) : 0;
+            Drawable icon = banner == null && wordmark == 0 ? app.loadIcon(manager) : null;
+            runOnUiThread(() -> {
+                if (!live(stamp)) return;
+                if (banner != null) {
+                    artwork.setImageDrawable(banner);
+                    return;
+                }
+                // Leave breathing room around square icons and wide wordmarks.
+                artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int side = dp(width / (wordmark == 0 ? 5 : 8));
+                int inset = dp(height / 9);
+                artwork.setPadding(side, inset, side, dp(captionHeight / 2) + inset);
+                if (wordmark != 0) {
+                    artwork.setImageResource(wordmark);
+                    UnifiedProviderWordmarks.applyTint(artwork, wordmark);
+                } else {
+                    artwork.setImageDrawable(icon);
+                }
             });
         });
     }

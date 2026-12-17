@@ -10,7 +10,6 @@ final class UnifiedCatalogLayout {
     static final int APP_FOCUS_INSET_X_DP = 5;
     static final int APP_FOCUS_INSET_TOP_DP = 7;
     static final int APP_FOCUS_INSET_BOTTOM_DP = 9;
-    static final int APP_LABEL_HEIGHT_DP = 27;
 
     /** Exactly six 16:9 app banners per row, reserving a focus-safe margin. */
     static int appBannerWidthDp(int screenDp, int railDp, int startDp, int endDp) {
@@ -23,12 +22,8 @@ final class UnifiedCatalogLayout {
         return Math.max(1, Math.round(widthDp * 9f / 16f));
     }
 
-    static int appCardHeightDp(int widthDp) {
-        return appBannerHeightDp(widthDp) + APP_LABEL_HEIGHT_DP;
-    }
-
     static int appRowStrideDp(int widthDp) {
-        return appCardHeightDp(widthDp) + APP_FOCUS_INSET_TOP_DP
+        return appBannerHeightDp(widthDp) + APP_FOCUS_INSET_TOP_DP
                 + APP_FOCUS_INSET_BOTTOM_DP;
     }
 
