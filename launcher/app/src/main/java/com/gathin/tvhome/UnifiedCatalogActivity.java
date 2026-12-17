@@ -632,6 +632,7 @@ public final class UnifiedCatalogActivity extends Activity {
                 v -> details(result.get(hero.index)));
         details.setTag("hero:details");
         styleHeroAction(details);
+        StreamUi.heroAction(details, false);
         LinearLayout.LayoutParams detailSize = new LinearLayout.LayoutParams(-2, dp(36));
         detailSize.setMarginStart(dp(7));
         actions.addView(details, detailSize);

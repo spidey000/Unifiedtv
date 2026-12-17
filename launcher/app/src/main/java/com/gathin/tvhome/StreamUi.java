@@ -153,17 +153,23 @@ final class StreamUi {
         control.setCompoundDrawableTintList(colors);
     }
 
-    /** Only the principal hero action gets a light Netflix-style treatment. */
     static void heroPrimary(TextView control) {
+        heroAction(control, true);
+    }
+
+    /** White identifies the action that will receive OK. */
+    static void heroAction(TextView control, boolean primary) {
         Context c = control.getContext();
         StateListDrawable surface = new StateListDrawable();
         surface.addState(new int[]{android.R.attr.state_focused},
                 shape(c, 0xFFFFFFFF, 8, 0xFF777780));
         surface.addState(new int[]{},
-                shape(c, 0xFFF3F3F4, 8, Color.TRANSPARENT));
+                shape(c, primary ? 0xFF45454C : 0xDD24242C, 8, Color.TRANSPARENT));
         control.setBackground(surface);
-        control.setTextColor(0xFF151519);
-        control.setCompoundDrawableTintList(ColorStateList.valueOf(0xFF151519));
+        ColorStateList colors = new ColorStateList(new int[][]{FOCUS, DEFAULT},
+                new int[]{0xFF151519, WHITE});
+        control.setTextColor(colors);
+        control.setCompoundDrawableTintList(colors);
         control.setOnFocusChangeListener((view, focused) -> {
             view.animate().cancel();
             if (motionEnabled()) {

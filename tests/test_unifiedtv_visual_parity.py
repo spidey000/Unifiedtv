@@ -24,6 +24,8 @@ class NativeVisualParityTests(unittest.TestCase):
         self.assertIn('StreamUi.navigation(control)', main)
         self.assertIn('StreamUi.navigation(tab)', settings)
         self.assertIn('StreamUi.heroPrimary(watch)', main)
+        self.assertIn('StreamUi.heroAction(details, false)', main)
+        self.assertIn('new int[]{0xFF151519, WHITE}', stream)
 
     def test_focused_posters_and_long_settings_are_revealed(self):
         main = (SRC / "UnifiedCatalogActivity.java").read_text()
