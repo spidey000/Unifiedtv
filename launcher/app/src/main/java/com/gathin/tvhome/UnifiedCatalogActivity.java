@@ -435,6 +435,8 @@ public final class UnifiedCatalogActivity extends Activity {
             case SEARCH: searchPage(stamp); break;
             case APPS: apps(stamp); break;
         }
+        // Setup can be restored now. Remote shelves and installed apps restore after loading.
+        if (!loadingApps) restoreContentFocus();
     }
 
     @Override protected void onPause() {
@@ -448,10 +450,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private void home(int stamp, boolean refresh) {
         boolean connected = hasKey();
         String kind = page == Page.SERIES ? "tv" : "movie";
-        FrameLayout spotlight = hero(connected ? "DESTACADO" : "UNIFIEDTV",
-                connected ? "Descubrir" : "Tu cine empieza aquí",
-                connected ? "" : "Conecta TMDB para descubrir películas y series.");
-        if (!connected) connect();
+        FrameLayout spotlight = hero(connected);
         if (page == Page.HOME && UnifiedCatalogPrefs.continueEnabled(this)
                 && UnifiedCatalogPrefs.continueOnHome(this)) watch(stamp);
         if (connected) {
@@ -480,8 +479,13 @@ public final class UnifiedCatalogActivity extends Activity {
                 .putExtra(UnifiedCatalogSettingsActivity.EXTRA_SECTION, section));
     }
 
-    private void connect() {
-        link("Configurar TMDB", v -> openSettingsSection(UnifiedCatalogSettingsActivity.CATALOG_SECTION));
+    private TextView connect() {
+        TextView setup = StreamUi.control(this, "Configurar TMDB", R.drawable.uic_arrow_right, true,
+                v -> openSettingsSection(UnifiedCatalogSettingsActivity.CATALOG_SECTION));
+        setup.setTag("connect:tmdb");
+        leftToRail(setup);
+        StreamUi.heroPrimary(setup);
+        return setup;
     }
 
     private void title(String heading, String subtitle) {
@@ -518,7 +522,7 @@ public final class UnifiedCatalogActivity extends Activity {
             route.setNextFocusRightId(view.getId());
     }
 
-    private FrameLayout hero(String badge, String heading, String caption) {
+    private FrameLayout hero(boolean connected) {
         final int gap = 12;
         int height = UnifiedCatalogLayout.heroHeightDp(
                 getResources().getConfiguration().screenHeightDp - 2 * StreamUi.SAFE_VERTICAL_DP,
@@ -548,16 +552,17 @@ public final class UnifiedCatalogActivity extends Activity {
                 new int[]{AmbientPalette.alpha(colors.backdrop, 225),
                         AmbientPalette.alpha(colors.backdrop, 0)}));
         panel.addView(fade, new FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM));
+        if (!connected && width >= 650) welcomeArt(panel, colors, artWidth, dp(height));
         LinearLayout copy = StreamUi.column(this);
         copy.setClipChildren(false);
         copy.setClipToPadding(false);
         copy.setPadding(dp(15), dp(12), dp(24), dp(14));
         copy.setGravity(Gravity.BOTTOM);
         panel.addView(copy, new FrameLayout.LayoutParams(-1, -1));
-        TextView kicker = text(badge, 9, StreamUi.readableAccent(this), true);
+        TextView kicker = text(connected ? "DESTACADO" : "UNIFIEDTV", 9, colors.text, true);
         kicker.setLetterSpacing(.23f);
         copy.addView(kicker);
-        TextView headline = text(heading, 28, StreamUi.WHITE, true);
+        TextView headline = text(connected ? "Descubrir" : "Tu cine empieza aquí", 28, StreamUi.WHITE, true);
         headline.setAllCaps(false);
         headline.setLetterSpacing(-.02f);
         headline.setIncludeFontPadding(false);
@@ -577,17 +582,53 @@ public final class UnifiedCatalogActivity extends Activity {
         LinearLayout.LayoutParams metaSize = new LinearLayout.LayoutParams(-2, -2);
         metaSize.topMargin = dp(5);
         metaSize.bottomMargin = dp(3);
-        copy.addView(facts, metaSize);
-        TextView description = text(caption, 11, StreamUi.DIM, false);
+        if (connected) copy.addView(facts, metaSize);
+        TextView description = text(connected ? "" : "Conecta TMDB para descubrir películas y series.",
+                connected ? 11 : 13, StreamUi.DIM, false);
         description.setMaxWidth(dp(318));
         description.setMaxLines(2);
         description.setEllipsize(TextUtils.TruncateAt.END);
+        if (!connected) description.setPadding(0, dp(6), 0, dp(13));
         copy.addView(description, new LinearLayout.LayoutParams(-2, -2));
-        panel.setTag(new Spotlight(backdrop, copy, headline, score, meta, description));
+        if (connected) {
+            panel.setTag(new Spotlight(backdrop, copy, headline, score, meta, description));
+        } else {
+            TextView setup = connect();
+            styleHeroAction(setup);
+            copy.addView(setup, new LinearLayout.LayoutParams(-2, dp(36)));
+        }
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(height));
         size.setMarginStart(dp(gap));
         pageBody.addView(panel, size);
         return panel;
+    }
+
+    /** Decorative poster silhouettes for first launch, with no remote images or fake titles. */
+    private void welcomeArt(FrameLayout panel, AmbientPalette colors, int artWidth, int height) {
+        int w = Math.min(artWidth / 6, height * 3 / 8);
+        FrameLayout covers = new FrameLayout(this);
+        covers.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        for (int side : new int[]{-1, 1, 0}) {
+            ImageView cover = new ImageView(this);
+            int from = side == 0 ? colors.glow : side < 0 ? colors.ambient : colors.secondary;
+            int to = side == 0 ? colors.secondary : colors.panel;
+            GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{AmbientPalette.mix(colors.panel, from, .55f),
+                            AmbientPalette.mix(colors.panel, to, .65f)});
+            glass.setCornerRadius(dp(10));
+            glass.setStroke(dp(1), side == 0 ? 0x99FFFFFF : 0x44FFFFFF);
+            cover.setBackground(glass);
+            cover.setTranslationX(side * .72f * w);
+            cover.setTranslationY(side == 0 ? 0 : .1f * w);
+            cover.setRotation(side * 12f);
+            if (side == 0) {
+                cover.setImageResource(R.drawable.uic_play);
+                cover.setColorFilter(StreamUi.WHITE);
+                cover.setPadding(w / 4, 0, w / 4, 0);
+            }
+            covers.addView(cover, new FrameLayout.LayoutParams(w, w * 3 / 2, Gravity.CENTER));
+        }
+        panel.addView(covers, new FrameLayout.LayoutParams(artWidth * 3 / 4, -1, Gravity.END));
     }
 
     private final class Spotlight {
@@ -1451,7 +1492,12 @@ public final class UnifiedCatalogActivity extends Activity {
 
     private void searchPage(int stamp) {
         title("Buscar", "Películas y series");
-        if (!hasKey()) { connect(); return; }
+        if (!hasKey()) {
+            LinearLayout.LayoutParams setup = new LinearLayout.LayoutParams(-2, -2);
+            setup.setMargins(dp(24), dp(6), dp(24), dp(8));
+            pageBody.addView(connect(), setup);
+            return;
+        }
         LinearLayout form = new LinearLayout(this);
         form.setGravity(Gravity.CENTER_VERTICAL);
         form.setPadding(dp(24), 0, dp(24), dp(8));

@@ -37,12 +37,13 @@ def cmd(*args, input_data=None):
                            stderr=subprocess.PIPE, timeout=45, input=input_data)
         if not r.returncode:
             return r.stdout
-        error = r.stderr.decode(errors='replace')
-        if attempt < 5 and any(reason in error.lower() for reason in
-                               ['device offline','no devices/emulators found','device not found']):
+        error = (r.stderr or r.stdout).decode(errors='replace').strip()
+        disconnected = re.search(r"device(?: '[^']+')? (?:offline|not found)|no devices/emulators found",
+                                 error, re.IGNORECASE)
+        if attempt < 5 and disconnected:
             time.sleep(1)
             continue
-        raise RuntimeError(error)
+        raise RuntimeError(error or f'adb {args[0]} exited with status {r.returncode}')
 
 def key(*keys):
     cmd('shell','input','keyevent',*keys)
@@ -173,6 +174,19 @@ def check_catalog_navigation():
                    for node in focused):
             raise AssertionError(f'{name}: expected {expected}, got {focused}')
 
+def display_ready(size, density):
+    # Android 16 may reconnect ADB just after sys.boot_completed. Wait for the
+    # window manager and the package manager before installing or sending input.
+    if cmd('shell', 'getprop', 'sys.boot_completed').strip() != b'1':
+        return False
+    for setting, wanted in [('size', size), ('density', str(density))]:
+        current = cmd('shell', 'wm', setting).decode().strip()
+        # wm lists the active override after the physical value, if one exists.
+        if not current.endswith(': ' + wanted):
+            cmd('shell', 'wm', setting, wanted)
+            return False
+    return cmd('shell', 'pm', 'path', 'android').startswith(b'package:')
+
 def configure(width,height,density):
     values = dict(line.split('=',1) for line in config.read_text().splitlines() if '=' in line)
     values = {k.strip():v.strip() for k,v in values.items()}
@@ -201,22 +215,25 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
     with (a.output/('emulator-'+size+'.log')).open('w') as log:
         emu = subprocess.Popen(args,env=env,stdout=log,stderr=subprocess.STDOUT)
         try:
-            for attempt in range(150):
+            deadline = time.monotonic() + 300
+            ready = False
+            while time.monotonic() < deadline:
                 if emu.poll() is not None:
                     raise RuntimeError('Emulator exited; inspect emulator-'+size+'.log')
                 try:
-                    if cmd('shell','getprop','sys.boot_completed').strip() == b'1':
-                        break
-                except (RuntimeError,subprocess.TimeoutExpired):
-                    pass
-                if attempt % 15 == 0:
-                    print('Waiting for Android TV boot:',size,flush=True)
+                    # Require two good probes across the brief post-boot restart.
+                    if display_ready(size, density):
+                        if ready:
+                            break
+                        ready = True
+                    else:
+                        ready = False
+                except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                    ready = False
+                    print('Waiting for Android TV services:', str(exc)[:160], flush=True)
                 time.sleep(2)
             else:
                 raise TimeoutError('Android TV did not boot within five minutes')
-            cmd('shell','wm','size',size)
-            cmd('shell','wm','density',str(density))
-            time.sleep(1)
             print(cmd('shell','wm','size').decode(),flush=True)
             cmd('install','-r',str(a.apk.resolve()))
             cmd('shell','am','force-stop',pkg)
@@ -236,6 +253,11 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                 capture(size+'_'+page.lower())
                 key(22)
                 capture(size+'_'+page.lower()+'_focus')
+                if page == 'HOME' and width == 1920:
+                    if records[-1]['focused'][0].get('text') != 'Configurar TMDB':
+                        raise AssertionError('RIGHT should enter the setup action before linking TMDB')
+                    key(23)
+                    await_text('Catálogo')
                 key(4)
             if width == 1920:
                 # A fresh bridge instance must receive the explicit settings action.
