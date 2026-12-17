@@ -113,7 +113,7 @@
         android:label="@string/unifiedtv_name"
         android:icon="@drawable/ic_unifiedtv"
         android:banner="@drawable/banner_unifiedtv"
-        android:theme="@style/Theme.TvHome"
+        android:theme="@style/Theme.TvHome.Catalog"
         android:allowBackup="false">
 
         <provider

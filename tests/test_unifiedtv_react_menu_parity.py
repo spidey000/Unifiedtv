@@ -21,8 +21,8 @@ class ReactMenuParityTests(unittest.TestCase):
         self.assertIn("row.setTag(tag)", s)
         self.assertIn("row.setContentDescription(label)", s)
         self.assertIn("StreamUi.buttonBackground(this, false, true)", s)
-        self.assertIn("surfaces.addState(selected, shape(c, SELECTED_SURFACE", ui)
-        self.assertIn("surfaces.addState(focused, shape(c, FOCUS_SURFACE", ui)
+        self.assertIn("StreamUi.navigation(tab)", s)
+        self.assertIn("new int[]{WHITE, palette.text, DIM}", ui)
 
     def test_natively_accessible_pill_switches(self):
         s = self.read("UnifiedCatalogSettingsActivity.java")
@@ -42,7 +42,8 @@ class ReactMenuParityTests(unittest.TestCase):
                       "REPRODUCTORES", "FUENTES DE SEGUIR VIENDO"):
             self.assertIn('description("' + label + '")', s)
         self.assertIn("label.setLetterSpacing(.16f)", s)
-        self.assertIn("heading.setLetterSpacing(-.025f)", s)
+        self.assertIn("StreamUi.heading(this,", s)
+        self.assertIn("heading.setLetterSpacing(-.025f)", self.read("StreamUi.java"))
         self.assertIn("tab.setMinHeight(dp(38))", s)
 
     def test_expanding_rail_preserves_content_and_reduces_motion(self):
@@ -65,7 +66,9 @@ class ReactMenuParityTests(unittest.TestCase):
         self.assertIn("heroPrimary(button)", ui)
         self.assertIn("StateListDrawable surfaces = new StateListDrawable()", ui)
         self.assertIn("input.setBackground(surfaces)", ui)
-        self.assertIn("control.setThumbTintList(ColorStateList.valueOf(WHITE))", ui)
+        self.assertIn("control.setThumbTintList(new ColorStateList(", ui)
+        self.assertIn("new int[]{colors.onMarker, WHITE}", ui)
+        self.assertIn("palette(c).panel", ui)
 
 if __name__ == "__main__":
     unittest.main()

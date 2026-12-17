@@ -5,12 +5,16 @@ import android.content.Intent;
 import android.net.Uri;
 import android.provider.Settings;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Switch;
 import android.widget.ImageView;
 import android.widget.EditText;
@@ -26,7 +30,9 @@ import java.util.List;
 /** Split-pane settings for the streaming interface; existing preference names remain unchanged. */
 public final class UnifiedCatalogSettingsActivity extends Activity {
     static final String EXTRA_SECTION = "unifiedtv_settings_section";
+    static final int CATALOG_SECTION = 1;
     static final int PLATFORMS_SECTION = 2;
+    static final int WATCH_SECTION = 3;
     static final int PERMISSIONS_SECTION = 5;
     private static final String[] SECTIONS = {"Apariencia", "Catálogo", "Plataformas", "Seguir viendo",
             "Actualizaciones", "Permisos", "Recuperación", "Información"};
@@ -49,7 +55,6 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
-        root.setBackgroundColor(StreamUi.BLACK);
         root.setPadding(dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP),
                 dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP));
         LinearLayout rail = StreamUi.column(this);
@@ -88,7 +93,7 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
         content.setPadding(dp(24), dp(16), dp(24), dp(40));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
-        setContentView(root);
+        setContentView(AmbientScreen.wrap(root));
         spatial = new TvSpatialNavigation(railScroll, scroll);
         focusObserver = (previous, current) -> {
             spatial.remember(current);
@@ -165,7 +170,10 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
             // Android already returns content coordinates; adding scrollY would double-count it.
             int shift = TvFocusViewport.scrollDelta(bounds.top, bounds.bottom,
                     scroll.getScrollY(), scroll.getHeight(), dp(12));
-            if (shift != 0) scroll.smoothScrollBy(0, shift);
+            if (shift != 0) {
+                if (StreamUi.motionEnabled()) scroll.smoothScrollBy(0, shift);
+                else scroll.scrollBy(0, shift);
+            }
         });
     }
 
@@ -175,17 +183,17 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
         for (int i = 0; i < tabs.size(); i++) tabs.get(i).setSelected(i == selected);
         content.removeAllViews();
         installPermissionStatus = null;
-        TextView heading = text(selected == PERMISSIONS_SECTION ? "Permisos y funcionamiento"
-                : SECTIONS[selected], 32, StreamUi.WHITE, true);
-        heading.setLetterSpacing(-.025f);
+        TextView heading = StreamUi.heading(this, selected == PERMISSIONS_SECTION
+                ? "Permisos y funcionamiento" : SECTIONS[selected]);
+        heading.setTextSize(32);
         LinearLayout.LayoutParams headingSize = new LinearLayout.LayoutParams(-1, -2);
         headingSize.bottomMargin = dp(11);
         content.addView(heading, headingSize);
         switch (selected) {
             case 0: appearance(); break;
-            case 1: catalog(); break;
+            case CATALOG_SECTION: catalog(); break;
             case PLATFORMS_SECTION: providers(); break;
-            case 3: watch(); break;
+            case WATCH_SECTION: watch(); break;
             case 4: updates(); break;
             case PERMISSIONS_SECTION: permissionsAndSetup(); break;
             case 6:
@@ -240,26 +248,19 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
             StreamUi.background(sample, false, true);
             sample.setMinHeight(dp(41));
             sample.setTextSize(12);
-            android.graphics.drawable.GradientDrawable swatch = StreamUi.shape(this, color, 10, Color.TRANSPARENT);
-            swatch.setBounds(0, 0, dp(15), dp(15));
-            sample.setCompoundDrawablesRelative(swatch, null, null, null);
-            sample.setCompoundDrawablePadding(dp(6));
+            addSwatch(sample, color);
             sample.setPadding(dp(9), dp(3), dp(7), dp(3));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
             size.setMarginEnd(dp(5));
             choices.addView(sample, size);
         }
         add(content, choices);
-        action("Color personalizado  ·  " + hex(active), v -> customAccent(), "custom");
-        action("Restablecer el color", v -> setAccent(StreamUi.DEFAULT_ACCENT, "custom"), "reset");
+        action("Color personalizado  ·  " + AmbientPalette.hex(active), v -> customAccent(), "custom");
+        action("Restablecer el color", v -> setAccent(StreamUi.DEFAULT_ACCENT, "reset"), "reset");
         description("CARÁTULAS");
         toggle("Mostrar plataforma bajo el título del catálogo", UnifiedCatalogPrefs.SHOW_PROVIDER_NAME,
                 UnifiedCatalogPrefs.showProviderName(this));
         toggle("Mostrar puntuación TMDB (★)", UnifiedCatalogPrefs.SHOW_TMDB_RATINGS, true);
-    }
-
-    private static String hex(int color) {
-        return String.format(java.util.Locale.ROOT, "#%06X", color & 0xFFFFFF);
     }
 
     private void setAccent(int color, String tag) {
@@ -269,27 +270,63 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
         recreate();
     }
 
+    private GradientDrawable addSwatch(TextView view, int color) {
+        GradientDrawable swatch = StreamUi.shape(this, color, 10, Color.TRANSPARENT);
+        swatch.setStroke(Math.max(1, dp(1)), 0x4DFFFFFF);
+        swatch.setBounds(0, 0, dp(15), dp(15));
+        view.setCompoundDrawablesRelative(swatch, null, null, null);
+        view.setCompoundDrawablePadding(dp(6));
+        return swatch;
+    }
+
     private void customAccent() {
+        int active = StreamUi.accent(this);
         EditText input = new EditText(this);
         StreamUi.field(input);
         input.setSingleLine(true);
-        input.setHint("#RRGGBB");
-        input.setText(hex(StreamUi.accent(this)));
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        // Some TV keyboards collapse the selection on open. Leave the field ready to type.
+        input.setHint(AmbientPalette.hex(active));
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        GradientDrawable preview = addSwatch(input, active);
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                Integer color = AmbientPalette.parseHex(s.toString());
+                if (s.length() == 0) preview.setColor(active);
+                else preview.setColor(color == null ? Color.TRANSPARENT : color);
+            }
+        });
         LinearLayout field = StreamUi.column(this);
         field.setPadding(dp(20), dp(8), dp(20), dp(8));
         field.addView(input);
+        TextView help = text("Escribe seis dígitos del 0 al 9 o de la A a la F.", 13, StreamUi.DIM, false);
+        help.setPadding(dp(2), dp(7), dp(2), 0);
+        field.addView(help);
         android.app.AlertDialog dialog = StreamUi.dialog(this).setTitle("Color personalizado")
                 .setView(field).setNegativeButton("Cancelar", null)
                 .setPositiveButton("Guardar", null).show();
-        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String value = input.getText().toString().trim();
-            if (!value.matches("#?[0-9A-Fa-f]{6}")) {
+        View save = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        // TV EditText can consume the first DOWN after the keyboard closes.
+        input.setId(View.generateViewId());
+        input.setNextFocusDownId(save.getId());
+        save.setNextFocusUpId(input.getId());
+        input.setOnKeyListener((view, key, event) -> key == KeyEvent.KEYCODE_DPAD_DOWN
+                && event.getAction() == KeyEvent.ACTION_DOWN && save.requestFocus());
+        save.setOnClickListener(v -> {
+            Integer color = AmbientPalette.parseHex(input.getText().toString());
+            if (color == null) {
                 input.setError("Introduce un color en formato #RRGGBB");
                 input.requestFocus();
                 return;
             }
             dialog.dismiss();
-            setAccent(Color.parseColor(value.startsWith("#") ? value : "#" + value), "custom");
+            setAccent(color, "custom");
+        });
+        input.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            return save.performClick();
         });
     }
 
@@ -619,7 +656,7 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
         boolean group = message.equals(message.toUpperCase(java.util.Locale.ROOT))
                 && message.matches(".*[A-ZÁÉÍÓÚ].*") && message.length() < 64;
         TextView label = text(message, group ? 11 : 13,
-                group ? 0xFF9898A4 : StreamUi.DIM, group);
+                group ? StreamUi.readableAccent(this) : StreamUi.DIM, group);
         if (group) label.setLetterSpacing(.16f);
         label.setPadding(0, dp(group ? 20 : 7), 0, dp(group ? 5 : 9));
         add(content, label);
@@ -664,6 +701,7 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
         row.addView(nameView, new LinearLayout.LayoutParams(0, -2, 1));
 
         TextView valueView = text(value, 12, StreamUi.DIM, false);
+        if ("custom".equals(tag)) addSwatch(valueView, StreamUi.accent(this));
         valueView.setMaxWidth(dp(185));
         valueView.setMaxLines(2);
         valueView.setGravity(Gravity.END);
@@ -677,14 +715,14 @@ public final class UnifiedCatalogSettingsActivity extends Activity {
 
         ImageView chevron = new ImageView(this);
         chevron.setImageResource(R.drawable.uic_chevron_right);
-        chevron.setColorFilter(0xFF91919B);
+        chevron.setColorFilter(StreamUi.DIM);
         chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams arrow = new LinearLayout.LayoutParams(dp(16), dp(16));
         arrow.setMarginStart(dp(10));
         row.addView(chevron, arrow);
         row.setOnFocusChangeListener((view, focused) -> {
             valueView.setTextColor(focused ? StreamUi.WHITE : StreamUi.DIM);
-            chevron.setColorFilter(focused ? StreamUi.WHITE : 0xFF91919B);
+            chevron.setColorFilter(focused ? StreamUi.WHITE : StreamUi.DIM);
         });
         left(row);
         add(content, row);

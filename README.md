@@ -17,8 +17,11 @@ servicio: puede depender de los enlaces públicos de la plataforma.
    Watch Next, las actualizaciones y los permisos opcionales del mando.
 4. En **Ajustes → Plataformas**, selecciona proveedores y reproductores. Nuvio se configura como proveedor P2P
    de último recurso, después de los servicios con oferta en TMDB.
-5. En **Ajustes → Apariencia**, puedes ocultar el nombre de la plataforma
-   bajo el título del catálogo y configurar la puntuación ★ TMDB por separado.
+5. En **Ajustes → Apariencia**, elige uno de los cinco colores o escribe un
+   código `#RRGGBB` en **Color personalizado**. El acento se aplica al fondo,
+   el foco, los menús, las fichas y la página de vinculación. **Restablecer el
+   color** recupera el rojo con iluminación cian y violeta. También puedes
+   ocultar la plataforma bajo el título y la puntuación ★ TMDB por separado.
 6. Para volver al inicio original del televisor, entra en **Ajustes → Recuperación**
    y selecciona la aplicación de inicio del fabricante en los ajustes de Android TV.
 

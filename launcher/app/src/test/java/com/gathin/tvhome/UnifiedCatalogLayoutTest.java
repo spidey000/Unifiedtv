@@ -46,11 +46,14 @@ public class UnifiedCatalogLayoutTest {
             int usable = screen - 52 - 21 - 12;
             int width = UnifiedCatalogLayout.appBannerWidthDp(screen, 52, 21, 12);
             int height = UnifiedCatalogLayout.appBannerHeightDp(width);
-            int cellWidth = width + 2 * UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP
-                    + UnifiedCatalogLayout.APP_CELL_GAP_DP;
+            int cellWidth = width + 2 * UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP;
             assertTrue(6 * cellWidth <= usable);
             assertTrue(7 * cellWidth > usable);
             assertEquals(Math.round(width * 9f / 16f), height);
+            float scale = UnifiedCatalogLayout.appFocusScale(width);
+            assertTrue(scale > 1f && scale <= 1.045f);
+            assertTrue((scale - 1f) * width / 2 < UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP);
+            assertTrue((scale - 1f) * height / 2 < UnifiedCatalogLayout.APP_FOCUS_INSET_TOP_DP);
             assertEquals(height
                     + UnifiedCatalogLayout.APP_FOCUS_INSET_TOP_DP
                     + UnifiedCatalogLayout.APP_FOCUS_INSET_BOTTOM_DP,
@@ -69,6 +72,15 @@ public class UnifiedCatalogLayoutTest {
         int hero = UnifiedCatalogLayout.heroHeightDp(486, 1f);
         assertTrue(hero + UnifiedCatalogLayout.posterHeightDp(width) + 64 <= 486);
         assertTrue(UnifiedCatalogLayout.heroHeightDp(512, 1.3f) > hero);
+    }
+
+    @Test public void backdropLeavesSpaceForCopyAndPreservesAtLeastThreeQuartersOfTheScene() {
+        for (int width : new int[]{580, 816, 1060, 1660}) {
+            int height = 224;
+            int art = UnifiedCatalogLayout.heroArtWidthDp(width, height);
+            assertTrue(art <= Math.round(.64f * width));
+            assertTrue(height / (art * 9f / 16f) >= .75f);
+        }
     }
 
     @Test public void incompleteLastGridRowIsReachableFromEveryColumn() {

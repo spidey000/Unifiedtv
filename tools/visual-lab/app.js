@@ -1,6 +1,6 @@
 /* UnifiedTV local accessibility & screenshot preview. Visual geometry adapted
    from UnifiedCatalogActivity.java / UnifiedCatalogSettingsActivity.java and StreamUi.java.
-   DEMO titles and platform wordmark text are placeholders; this is not the unpublished prior prototype. */
+   Demo titles and installed applications are examples for visual review. */
 const h=React.createElement;
 const IconData=window.UNIFIEDTV_ICONS;
 function Icon({name,size=20,color='currentColor'}){return h('svg',{className:'ico',width:size,height:size,viewBox:'0 0 24 24',color,'aria-hidden':true},(IconData[name]||IconData.info).map((path,i)=>h('path',{...path,key:i})));}
@@ -20,7 +20,62 @@ const TITLES=[
  {name:'Archipiélago',yr:'2024',kind:'Película',rating:'7,9',brand:'Disney+',bg:'#283e48',glow:'#528ba2'},
  {name:'Vértigo',yr:'2026',kind:'Película',rating:'8,3',brand:'prime video',bg:'#3c292c',glow:'#b65d6a'}
 ];
-const APPS=[['Netflix','NETFLIX','#e50914','#120d0d'],['Prime Video','prime video','#00a8e1','#091b2a'],['Disney+','Disney+','#fff','#111d3c'],['HBO Max','HBO MAX','#c4a8ff','#20113b'],['Atresplayer','atresplayer','#ff9b3b','#1c1918'],['SkyShowtime','skyshowtime','#fff','#191530'],['Movistar Plus+','movistar plus+','#1fdfca','#0d252c'],['Apple TV','Apple TV+','#f1f1f1','#242428'],['YouTube','YouTube','#ff4040','#1e1a1a'],['Nuvio','nuvio','#d5b3fa','#2a2440'],['Stremio','stremio','#9e8cff','#211d37'],['Kodi','KODI','#55bcf2','#172c38'],['Plex','PLEX','#efbd63','#1e1c1a'],['Jellyfin','Jellyfin','#b28ef7','#20192e'],['Crunchyroll','crunchyroll','#f77c36','#301d15'],['Pluto TV','pluto tv','#fff','#151515'],['MUBI','MUBI','#f4f4f4','#151519'],['Paramount+','paramount+','#81bfff','#162846']];
+const DEFAULT_ACCENT='#e3293f';
+const APPS=[
+ ['YouTube','YouTube','#ff363c'],['Netflix','NETFLIX','#ff363c'],['Prime Video','prime video','#0099ff'],
+ ['Disney+','Disney+','#08cae7'],['Hulu','Hulu','#00d990'],['HBO Max','HBO MAX','#a53cff'],
+ ['Apple TV+','Apple TV+','#728cff'],['Movistar Plus+','Movistar+','#00cddb'],
+ ['Crunchyroll','Crunchyroll','#ff7021'],['SkyShowtime','SkyShowtime','#728cff'],
+ ['ATRESplayer','ATRESplayer','#55bcf2'],['Pluto TV','Pluto TV','#55bcf2']
+];
+const OTHER_APPS=[['Plex','Plex','#a53cff'],['Jellyfin','Jellyfin','#b28ef7'],['Kodi','Kodi','#008fff'],
+ ['Stremio','Stremio','#a53cff'],['MUBI','MUBI','#a4c6ff'],['Paramount+','Paramount+','#00a8e1'],
+ ['Nuvio','Nuvio','#d5b3fa']];
+const params=new URLSearchParams(window.__PREVIEW_PARAMS||window.location.search);
+function Apps({setPage,setModal}){
+ const apps=params.get('list')==='long' ? APPS.concat(OTHER_APPS) : APPS;
+ function navigate(e){
+  const cards=Array.from(e.currentTarget.querySelectorAll('.app-card'));
+  const action=e.currentTarget.querySelector('.link-row');
+  const index=cards.indexOf(e.target);
+  if(index===-1 && e.target!==action)return;
+  const rail=document.querySelector('.nav-entry.active');
+  let target;
+  if(e.key==='ArrowLeft')target=index>0 && index%6 ? cards[index-1] : rail;
+  else if(e.key==='ArrowRight')target=index>=0 && index%6<5 && cards[index+1];
+  else if(e.key==='ArrowUp')target=e.target===action ? cards[Number(action.dataset.from)] : cards[index-6];
+  else if(e.key==='ArrowDown' && index>=0){
+   const nextRow=(Math.floor(index/6)+1)*6;
+   target=nextRow<cards.length ? cards[Math.min(index+6,cards.length-1)] : action;
+   if(target===action)action.dataset.from=index;
+  }else return;
+  e.preventDefault();
+  if(target)target.focus();
+ }
+ return h('div',{className:'apps',onKeyDown:navigate},
+  h('h1',{className:'page-title'},'Apps y fuentes'),
+  h('div',{className:'grid-six'},apps.map(([name,key,color])=>{
+   const src=window.UNIFIEDTV_WORDMARKS[key];
+   const mark=src ? h('span',{className:'app-mark','data-brand':key,style:{maskImage:'url('+src+')'}}) : key;
+   return h('button',{className:'app-card',key:name,title:name,onClick:()=>setModal('app:'+name)},
+    h('div',{className:'app-logo',style:{'--app-color':color}},mark,h('span',{className:'app-label'},name)));
+  })),
+  h('button',{className:'link-row',onClick:()=>setPage('settings','platforms')},
+    h(Icon,{name:'settings',size:38}),'Gestionar fuentes de streaming'));
+}
+function palette(accent){
+ if(!accent || accent===DEFAULT_ACCENT)return {};
+ const channel=i=>parseInt(accent.slice(i,i+2),16)/255;
+ const linear=c=>c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+ const luma=.2126*linear(channel(1))+.7152*linear(channel(3))+.0722*linear(channel(5));
+ return {'--accent':luma<.15?'color-mix(in srgb,'+accent+' 52%,white)':accent,
+         '--on-marker':luma>.27?'#060b22':'white',
+         '--glow':'color-mix(in srgb,var(--accent) 79%,white)',
+         '--edge':'color-mix(in srgb,var(--accent) 58%,#7555fc)',
+         '--ambient':'color-mix(in srgb,var(--glow) 75%,var(--edge))',
+         '--bg':'color-mix(in srgb,#05091a 95.2%,'+accent+')',
+         '--sel':'color-mix(in srgb,#202047 82%,var(--accent))'};
+}
 function Poster({item,index=0,watch=false,onDetails}){return h('button',{className:'poster',type:'button',title:item.name,onClick:()=>onDetails(item),onContextMenu:e=>{e.preventDefault();onDetails(item)},onKeyDown:e=>{if(e.key==='i'||e.key==='I'){e.preventDefault();onDetails(item)}}},
  h('div',{className:'poster-visual'},h('div',{className:'poster-art',style:{'--art1':item.bg,'--art2':item.glow}},h('div',{className:'poster-text'},item.name)),h('div',{className:'poster-rating'},'★ ',item.rating),watch?h('div',{className:'watch-progress'},h('i',{style:{width:(27+index*8%61)+'%'}})):null,h('div',{className:'poster-caption'},h('div',{className:'poster-name'},item.name),h('div',{className:'poster-provider'},item.brand),!watch&&h('div',{className:'poster-facts'},item.kind,' · ',item.yr))));}
 function Shelf({name,offset=0,onDetails}){return h('section',{className:'shelf'},h('h2',{className:'shelf-header'},name),h('div',{className:'cards'},Array.from({length:6},(_,i)=>h(Poster,{key:i,item:TITLES[(i+offset)%TITLES.length],index:i,onDetails}))));}
@@ -64,7 +119,7 @@ function MainContent({page,mode,setPage,setModal}){const details=item=>setModal(
 case'home':case'movies':case'series':return h(CatPage,{page,mode,onDetails:details});
 case'watch':return h('div',{className:'frag'},h(PageHeader,{title:'Seguir viendo',subtitle:'Todos los títulos compartidos con Android TV'}),h('div',{className:'page-content watch-grid'},h('div',{className:'grid-six'},TITLES.concat(TITLES.slice(0,6)).map((item,i)=>h(Poster,{key:i,item,index:i,watch:true,onDetails:details})))));
 case'search':return h('div',{className:'frag'},h(PageHeader,{title:'Buscar',subtitle:'Películas y series'}),h('div',{className:'page-content'},h('div',{className:'search-form'},h('input',{type:'search',className:'search-input',placeholder:'Escribe un título','aria-label':'Escribe un título',id:'search-text'}),h('button',{className:'search-btn',onClick:()=>{let txt=document.querySelector('#search-text').value.trim();document.getElementById('search-result').textContent=txt?'Resultados de demostración para «'+txt+'»':'Introduce un título para buscar';}},'Buscar')),h('p',{id:'search-result',className:'info-muted'},'Prueba la búsqueda con el mando del televisor.'),h(Shelf,{name:'Películas sugeridas',offset:0,onDetails:details}),h(Shelf,{name:'Series sugeridas',offset:3,onDetails:details})));
-case'apps':return h('div',{className:'frag'},h(PageHeader,{title:'Apps y fuentes',subtitle:'Aplicaciones disponibles en este dispositivo'}),h('div',{className:'page-content'},h('div',{className:'grid-six'},APPS.map(([name,logo,color,bg])=>h('button',{className:'app-card',key:name,title:name,onClick:()=>setModal('app:'+name)},h('div',{className:'app-logo',style:{color,'--app-color':bg}},logo,h('span',{className:'app-label'},name))))),h('button',{className:'link-row',onClick:()=>setPage('settings'),},h(Icon,{name:'settings',size:18}),'　 Gestionar fuentes de streaming')));
+case'apps':return h(Apps,{setPage,setModal});
 case'live':return h('div',{className:'frag'},h(PageHeader,{title:'Entradas de TV',subtitle:'Sintonizador y entradas de la TV'}),h('div',{className:'page-content'},h('div',{className:'simple-empty'},h(Icon,{name:'tv',size:47,color:'#888892'}),h('div',{className:'no-title'},'Entradas de TV'),h('p',{className:'no-explain'},'El acceso a canales y fuentes se realiza a través de las entradas del televisor.'),h('button',{className:'link-row',onClick:()=>setModal('inputs')},h(Icon,{name:'tv',size:18}),'　 Ver entradas disponibles'))));
 default:return null;
 }}
@@ -76,7 +131,19 @@ const desc=t=>h('div',{className:'settings-description'},t);
 const group=t=>h('h3',{className:'settings-group'},t);
 let blocks=[];
 switch(section){
-case'appearance':blocks=[desc('Color de acento'),h('div',{className:'swatches'},[['Rojo','#e3293f'],['Ámbar','#ff9b45'],['Verde','#26bc91'],['Azul','#468dff'],['Violeta','#b472f1']].map(([name,color])=>h('button',{className:'swatch'+(name==='Rojo'?' selected':''),key:name,onClick:()=>{document.documentElement.style.setProperty('--accent',color);}},h('i',{className:'disc',style:{background:color}}),name))),action('Color personalizado','#E3293F','customcolor'),action('Restablecer el color','','reset'),group('CARÁTULAS'),toggle('Mostrar plataforma bajo el título del catálogo',true),toggle('Mostrar puntuación TMDB (★)',true)];break;
+case'appearance':{
+ const current=flags.accent||DEFAULT_ACCENT;
+ const setAccent=accent=>setFlags(previous=>({...previous,accent}));
+ const colors=[['Rojo',DEFAULT_ACCENT],['Ámbar','#ff9b45'],['Verde','#26bc91'],['Azul','#468dff'],['Violeta','#b472f1']];
+ blocks=[desc('Color de acento'),h('div',{className:'swatches'},colors.map(([name,color])=>
+  h('button',{className:'swatch'+(current===color?' selected':''),key:name,onClick:()=>setAccent(color)},
+    h('i',{className:'disc',style:{background:color}}),name))),
+  h('label',{className:'setting-row'},'Color personalizado',h('span',{className:'spacer'}),current.toUpperCase(),
+    h('input',{type:'color',value:current,onChange:e=>setAccent(e.target.value)})),
+  h(SetRow,{name:'Restablecer el color',onClick:()=>setAccent(DEFAULT_ACCENT)}),
+  group('CARÁTULAS'),toggle('Mostrar plataforma bajo el título del catálogo',true),toggle('Mostrar puntuación TMDB (★)',true)];
+ break;
+}
 case'catalog':blocks=[desc('Elige qué se muestra al abrir UnifiedTV y conecta el catálogo de películas y series.'),action('Configurar TMDB desde el móvil','','qr'),action('Introducir clave de TMDB con el mando','','key'),action('Región de disponibilidad','España','region'),group('DISTRIBUCIÓN'),desc('Filas horizontales (predeterminado) o secciones en columnas, cada categoría con dos subcolumnas de pósteres 2:3.'),toggle('Categorías en columnas · 2 pósteres por fila',false),toggle('Incluir servicios gratuitos y con anuncios',true),desc('La clave personal v3 de TMDB se guarda únicamente en esta TV.')];break;
 case'platforms':blocks=[desc('Servicios disponibles según TMDB en tu región. Solo aparecen al abrir un título cuando existe disponibilidad confirmada.'),action('Permitir enlaces de fichas de Android TV','','permission'),group('PLATAFORMAS DISPONIBLES'),...['Netflix','Prime Video','Disney+','HBO Max','Apple TV+','SkyShowtime','Movistar Plus+','Atresplayer'].map(name=>toggle(name+' · Instalada',true)),group('REPRODUCTORES'),desc('Nuvio y Stremio pueden abrir fichas. Otras aplicaciones pueden requerir buscar manualmente.'),...['Nuvio','Stremio','Kodi','Plex','Jellyfin','Emby'].map(name=>toggle(name+' · Instalada',true)),action('Elegir otras apps instaladas para reproducir','','otherapps')];break;
 case'watch':blocks=[desc('Solo se muestran los títulos que las aplicaciones comparten con Android TV Watch Next.'),toggle('Activar Seguir viendo unificado',true),toggle('Mostrar Seguir viendo en Inicio',true),action('Progreso mínimo','5 % o 5 min','minimum'),toggle('Incluir siguiente episodio',true),toggle('Consultar canales de progreso (Stremio y Nuvio)',true),toggle('Ocultar títulos completados (95 % o más)',true),toggle('Incluir otras apps que compartan Watch Next',false),action('Antigüedad máxima','90 días','age'),group('FUENTES DE SEGUIR VIENDO'),...['Netflix','Prime Video','Disney+','HBO Max','Stremio','Nuvio'].map(name=>toggle(name+' · Instalada',true))];break;
@@ -90,22 +157,23 @@ function Settings({section,setSection,setPage,setModal,flags,setFlags}){return h
 function Modal({kind,close}){if(!kind)return null;let title='Confirmación',desc='Este control abre una acción del sistema Android TV, no disponible en la previsualización del navegador.';if(kind==='qr'){title='Conectar TMDB con el móvil';desc='Escanea el código QR desde tu móvil, introduce tu clave de TMDB y confirma en el televisor.'}if(kind==='recover'){title='Recuperar inicio original';desc='Se abriría el selector de aplicación Home de Android TV. UnifiedTV permanecería instalada.'}if(kind.startsWith('details:')){title=kind.slice(8);desc='Ficha completa del título con sinopsis, reparto, géneros, temporadas y disponibilidad por plataforma.'}if(kind.startsWith('app:')){title=kind.slice(4);desc='El botón abriría esta aplicación instalada en Android TV.'}
 return h('div',{className:'dialog-backdrop',onClick:close},h('div',{className:'dialog',role:'dialog','aria-modal':true,'aria-label':title,onClick:e=>e.stopPropagation()},h('div',{className:'dialog-title'},title),h('p',{className:'dialog-desc'},desc),kind==='qr'?h('div',{className:'qr-demo'},'QR DEMO'):null,h('div',{className:'dialog-actions'},h('button',{onClick:close},'Cancelar'),h('button',{className:'primary',onClick:close},'Aceptar'))));}
 class App extends React.Component {
- constructor(props){super(props);const q=new URLSearchParams(window.__PREVIEW_PARAMS||window.location.search);this.state={page:q.get('page')||'home',section:q.get('section')||'appearance',mode:q.get('mode')||'rows',modal:q.get('dialog')||null,flags:{},expanded:q.get('nav')==='expanded'};this.onKey=this.onKey.bind(this);}
+ constructor(props){super(props);const q=params;this.state={page:q.get('page')||'home',section:q.get('section')||'appearance',mode:q.get('mode')||'rows',modal:q.get('dialog')||null,flags:{accent:/^#[a-f0-9]{6}$/i.test(q.get('accent'))?q.get('accent').toLowerCase():DEFAULT_ACCENT},expanded:q.get('nav')==='expanded'};this.onKey=this.onKey.bind(this);}
  componentDidMount(){window.addEventListener('keydown',this.onKey);}
  componentWillUnmount(){window.removeEventListener('keydown',this.onKey);}
  onKey(e){
   if(!this.state.modal && e.key==='ArrowRight' && e.target.matches('.nav-entry.active')){
-   const watch=document.querySelector('.hero-button');
-   if(watch){e.preventDefault();watch.focus();}
+   const entry=document.querySelector('.hero-button,.app-card');
+   if(entry){e.preventDefault();entry.focus();}
   }
   if(e.key==='Escape'||e.key==='Backspace'){this.setState(s=>({modal:null,page:s.modal?s.page:s.page==='settings'?'home':'home'}));}if(e.key==='F2')this.setState(s=>({expanded:!s.expanded}));}
  render(){const {page,section,mode,modal,flags,expanded}=this.state;
-  const setPage=p=>this.setState({page:p});
+  const setPage=(page,section='appearance')=>this.setState({page,section});
   const setSection=s=>this.setState({section:s});
   const setModal=m=>this.setState({modal:m});
   const setFlags=fn=>this.setState(s=>({flags:typeof fn==='function'?fn(s.flags):fn}));
-  if(page==='settings')return h('div',{className:'frag'},h(Settings,{section,setSection,setPage,setModal,flags,setFlags}),h(Modal,{kind:modal,close:()=>setModal(null)}));
-  return h('div',{className:'frag'},h('div',{className:'main-shell'},h('nav',{className:'main-nav'+(expanded?' expanded':''),'aria-label':'Navegación'},h('div',{className:'nav-brand'},h('span',{className:'brand-icon'},h(Icon,{name:'play',size:24})),h('span',{className:'brand-word'},'UnifiedTV')),...NAV.map(([id,label,icon])=>h('button',{key:id,className:'nav-entry'+(page===id?' active':''),title:label,'aria-label':label,onClick:()=>{setPage(id);this.setState({expanded:false})}},h(Icon,{name:icon,size:21}),h('span',{className:'nav-name'},label))),h('button',{className:'nav-entry nav-footer',title:'Ajustes','aria-label':'Ajustes',onClick:()=>setPage('settings')},h(Icon,{name:'settings',size:21}),h('span',{className:'nav-name'},'Ajustes'))),h('main',{className:'main-viewport',key:page},h(MainContent,{page,mode,setPage,setModal}))),h('div',{className:'audit-note'},'SIMULACIÓN DE REVISIÓN • NO ES UNA APK'),h(Modal,{kind:modal,close:()=>setModal(null)}));
+  const style=palette(flags.accent);
+  if(page==='settings')return h('div',{className:'frag',style},h(Settings,{section,setSection,setPage,setModal,flags,setFlags}),h(Modal,{kind:modal,close:()=>setModal(null)}));
+  return h('div',{className:'frag',style},h('div',{className:'main-shell'},h('nav',{className:'main-nav'+(expanded?' expanded':''),'aria-label':'Navegación'},h('div',{className:'nav-brand'},h('span',{className:'brand-icon'},h(Icon,{name:'play',size:38})),h('span',{className:'brand-word'},'UnifiedTV')),...NAV.map(([id,label,icon])=>h('button',{key:id,className:'nav-entry'+(page===id?' active':''),title:label,'aria-label':label,onClick:()=>{setPage(id);this.setState({expanded:false})}},h(Icon,{name:icon,size:32}),h('span',{className:'nav-name'},label))),h('button',{className:'nav-entry nav-footer',title:'Ajustes','aria-label':'Ajustes',onClick:()=>setPage('settings')},h(Icon,{name:'settings',size:32}),h('span',{className:'nav-name'},'Ajustes'))),h('main',{className:'main-viewport',key:page},h(MainContent,{page,mode,setPage,setModal}))),h('div',{className:'audit-note'},'SIMULACIÓN DE REVISIÓN • NO ES UNA APK'),h(Modal,{kind:modal,close:()=>setModal(null)}));
  }
 }
 ReactDOM.render(h(App),document.getElementById('root'));

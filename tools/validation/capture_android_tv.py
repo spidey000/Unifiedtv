@@ -78,6 +78,48 @@ def capture(name):
     records.append({'screen':name,'pixels':actual,'focused':focus})
     (a.output/'results.json').write_text(json.dumps(records,indent=2,ensure_ascii=False))
     print('Captured',name,actual,flush=True)
+    return nodes
+
+def check_ambient_theme():
+    """Check a real color change, activity recreation and grid navigation on the disposable TV."""
+    def open_screen(action):
+        cmd('shell', 'am', 'force-stop', pkg)
+        cmd('shell', 'am', 'start', '-W', '-n', component, '-a', 'com.gathin.tvhome.action.' + action)
+
+    def focused(nodes):
+        return next(node for node in nodes if node.get('focused') == 'true')
+
+    open_screen('LAUNCHER_SETTINGS')
+    await_text('Apariencia')
+    key(22, 22, 22, 23)  # Enter swatches, move to Verde, choose it.
+    await_text('#26BC91')
+    if focused(capture('accent_settings')).get('text') != 'Verde':
+        raise AssertionError('The selected swatch lost focus on recreation')
+
+    open_screen('APP_LIBRARY')
+    key(22)
+    nodes = capture('accent_apps')
+    apps = [node for node in nodes if node.get('class') == 'android.widget.FrameLayout'
+            and node.get('focusable') == 'true' and node.get('content-desc')]
+    if not apps or focused(nodes) != apps[0]:
+        raise AssertionError('RIGHT from Apps should enter the first installed application')
+    for app in apps[:6]:
+        left, top, right, bottom = map(int, re.findall(r'\d+', app.get('bounds')))
+        if abs((right-left) / (bottom-top) - 16/9) > .035:
+            raise AssertionError('Unexpected banner aspect or clipped focus: ' + app.get('bounds'))
+    # Follow a column to the bottom, including short last rows, and reverse the move.
+    index = min(1, len(apps)-1)
+    if index:
+        key(22)
+    while (index // 6 + 1) * 6 < len(apps):
+        index = min(index + 6, len(apps)-1)
+        key(20)
+    key(20)
+    if focused(capture('accent_sources')).get('text') != 'Gestionar fuentes de streaming':
+        raise AssertionError('DOWN from the final row should reach source management')
+    key(19)
+    if focused(capture('accent_return')).get('content-desc') != apps[index].get('content-desc'):
+        raise AssertionError('UP from source management should restore the same app')
 
 def check_catalog_navigation():
     """Exercise the debug APK on a disposable AVD using local catalog responses."""
@@ -195,6 +237,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                         key(20,23)
                     await_text(heading)
                     capture(size+'_settings_'+section)
+                check_ambient_theme()
                 check_catalog_navigation()
         finally:
             try:

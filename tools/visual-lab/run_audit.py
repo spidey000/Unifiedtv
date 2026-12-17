@@ -49,6 +49,36 @@ async def main():
       await load(page,suffix)
       await page.screenshot(path=str(SHOTS/(label+'.png')),full_page=False)
       await check(page,label)
+    await load(page,'?page=apps')
+    await page.locator('.nav-entry.active').focus()
+    for index in range(6):
+      await page.keyboard.press('ArrowRight')
+      assert await page.locator('.app-card').nth(index).evaluate('el => el === document.activeElement')
+    await page.wait_for_timeout(250)
+    await page.screenshot(path=str(SHOTS/'apps_foco.png'))
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    assert await page.locator('.apps .link-row:focus').count() == 1
+    await page.keyboard.press('ArrowUp')
+    assert await page.locator('.app-card').nth(11).evaluate('el => el === document.activeElement')
+    await page.keyboard.press('Enter')
+    assert await page.get_by_role('dialog',name='Pluto TV').is_visible()
+    await page.keyboard.press('Escape')
+    await load(page,'?page=settings')
+    await page.get_by_role('button',name='Verde').click()
+    assert await page.locator('.swatch.selected').inner_text() == 'Verde'
+    await page.get_by_role('button',name='Volver').click()
+    await page.get_by_role('button',name='Apps y fuentes').click()
+    await page.locator('.app-card').nth(2).focus()
+    await page.wait_for_timeout(250)
+    assert await page.locator('.apps').evaluate("el => getComputedStyle(el).getPropertyValue('--accent').trim()") == '#26bc91'
+    await page.screenshot(path=str(SHOTS/'apps_verde.png'))
+    await page.emulate_media(reduced_motion='reduce')
+    await load(page,'?page=apps&accent=%23000000')
+    await page.locator('.app-card').last.focus()
+    assert await page.locator('.app-card:focus .app-logo').evaluate('el => getComputedStyle(el).transform') == 'none'
+    await page.screenshot(path=str(SHOTS/'apps_movimiento_reducido.png'))
+    await page.emulate_media(reduced_motion='no-preference')
     await load(page,'?page=home')
     await page.locator('.nav-entry.active').focus()
     for key, target in [('Right','.primary'), ('Right','.hero-button:not(.primary)'),
@@ -83,7 +113,7 @@ async def main():
       ('26_ajustes_plataformas_inferior','?page=settings&section=platforms','.settings-content'),
       ('27_ajustes_seguir_viendo_inferior','?page=settings&section=watch','.settings-content'),
       ('28_inicio_desplazado','?page=home','.main-viewport'),
-      ('29_apps_desplazado','?page=apps','.main-viewport')]:
+      ('29_apps_desplazado','?page=apps&list=long','.main-viewport')]:
       await load(page,params)
       await page.locator(selector).evaluate('(el) => { el.scrollTop = el.scrollHeight; }')
       await page.wait_for_timeout(100)

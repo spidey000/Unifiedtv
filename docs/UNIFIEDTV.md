@@ -9,7 +9,7 @@ garantiza la apertura de fichas de cualquier proveedor.
 
 ## Navegación
 El panel izquierdo permite **Inicio**, **Películas**, **Series**, **Buscar**,
-**Mi lista / Seguir viendo**, **Apps y fuentes**, **TV en directo** y **Ajustes**.
+**Seguir viendo**, **Apps y fuentes**, **Entradas de TV** y **Ajustes**.
 
 - Home muestra destacado, continuar viendo (si está autorizado y hay contenido)
   y categorías Destacados, Más vistos, Novedades, Populares y Mejor valorados.
@@ -17,7 +17,9 @@ El panel izquierdo permite **Inicio**, **Películas**, **Series**, **Buscar**,
   incluidas las enfocadas; no se cambia a 16:9 en el foco.
 - El modo normal son carruseles horizontales; Ajustes → Catálogo permite
   categorías en columnas con dos subcolumnas de carteles.
-- «Apps y fuentes» muestra seis banners 16:9 por fila y scroll vertical.
+- «Apps y fuentes» muestra seis banners 16:9 por fila. El halo identifica
+  la app enfocada. Desde «Gestionar fuentes de streaming», ↑ vuelve a la
+  última app que seleccionaste con el mando.
 - Corto OK en título: intenta abrir ficha de la plataforma preferida con
   disponibilidad TMDB y enlace correcto; si no lo hay, abre selector explícito.
 - OK largo: ficha informativa completa, desplazable y sin reproducción automática.

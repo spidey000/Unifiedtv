@@ -6,12 +6,17 @@
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:colorAccent">#FFE3293F</item>
     </style>
+    <style name="Theme.TvHome.Catalog">
+        <item name="android:windowBackground">#FF060B22</item>
+        <item name="android:colorBackground">#FF060B22</item>
+        <item name="android:colorAccent">#FFF7F7F8</item>
+    </style>
     <style name="Theme.UnifiedDialog" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/glass_panel</item>
-        <item name="android:colorBackground">#FF19191E</item>
+        <item name="android:colorBackground">#FF181A3A</item>
         <item name="android:colorAccent">#FFF7F7F8</item>
         <item name="android:textColorPrimary">#FFF7F7F8</item>
-        <item name="android:textColorSecondary">#FFB7B7C0</item>
+        <item name="android:textColorSecondary">#FFC0C6DB</item>
         <item name="android:backgroundDimAmount">0.72</item>
     </style>
 </resources>

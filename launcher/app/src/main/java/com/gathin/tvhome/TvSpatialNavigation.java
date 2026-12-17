@@ -61,6 +61,8 @@ final class TvSpatialNavigation {
             View remembered = lastPanel.get();
             if (valid(remembered, panel)) return move(remembered);
             View explicit = explicit(focused, direction);
+            if (!valid(explicit, panel) && preferredRail != null)
+                explicit = explicit(preferredRail, direction);
             if (valid(explicit, panel)) return move(explicit);
             return move(best(panel, focused, direction, false));
         }
@@ -121,7 +123,7 @@ final class TvSpatialNavigation {
         int inset = Math.round(6 * destination.getResources().getDisplayMetrics().density);
         destination.requestRectangleOnScreen(
                 new Rect(-inset, -inset, destination.getWidth() + inset,
-                        destination.getHeight() + inset), false);
+                        destination.getHeight() + inset), !StreamUi.motionEnabled());
         return true;
     }
 

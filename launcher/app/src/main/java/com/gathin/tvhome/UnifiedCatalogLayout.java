@@ -6,7 +6,6 @@ final class UnifiedCatalogLayout {
     static final int GRID_ROW_GAP_DP = 12;
 
     /** Separate landscape app banners from 2:3 content posters. */
-    static final int APP_CELL_GAP_DP = 8;
     static final int APP_FOCUS_INSET_X_DP = 5;
     static final int APP_FOCUS_INSET_TOP_DP = 7;
     static final int APP_FOCUS_INSET_BOTTOM_DP = 9;
@@ -14,12 +13,17 @@ final class UnifiedCatalogLayout {
     /** Exactly six 16:9 app banners per row, reserving a focus-safe margin. */
     static int appBannerWidthDp(int screenDp, int railDp, int startDp, int endDp) {
         int usable = Math.max(1, screenDp - railDp - startDp - endDp);
-        int spacing = COLUMNS * (APP_CELL_GAP_DP + 2 * APP_FOCUS_INSET_X_DP);
+        int spacing = COLUMNS * 2 * APP_FOCUS_INSET_X_DP;
         return Math.max(1, (usable - spacing) / COLUMNS);
     }
 
     static int appBannerHeightDp(int widthDp) {
         return Math.max(1, Math.round(widthDp * 9f / 16f));
+    }
+
+    static float appFocusScale(int widthDp) {
+        // Keep a pixel-rounding reserve even on TVs configured for an unusually large viewport.
+        return Math.min(1.045f, 1f + 2f * (APP_FOCUS_INSET_X_DP - 1) / Math.max(1, widthDp));
     }
 
     static int appRowStrideDp(int widthDp) {
@@ -72,6 +76,11 @@ final class UnifiedCatalogLayout {
     static int heroHeightDp(int safeHeightDp, float fontScale) {
         int copyHeight = Math.round(200 * Math.max(1f, fontScale)) + 24;
         return Math.max(copyHeight, Math.round(safeHeightDp * .44f));
+    }
+
+    /** Reserve the copy column and limit vertical cropping of wide cinematic backdrops. */
+    static int heroArtWidthDp(int panelWidth, int height) {
+        return Math.max(1, Math.round(Math.min(panelWidth * .64f, height * 2.35f)));
     }
 
     /** Last incomplete grid row remains reachable from every column above it. */

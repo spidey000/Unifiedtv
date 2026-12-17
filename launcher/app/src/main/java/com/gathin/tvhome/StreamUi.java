@@ -19,17 +19,13 @@ import android.widget.TextView;
 
 /** Visual primitives for the streaming interface. No framework button insets or focus animations. */
 final class StreamUi {
-    static final int BLACK = 0xFF0B0B0F;
-    static final int PANEL = 0xFF19191E;
     static final int WHITE = 0xFFF7F7F8;
-    static final int DIM = 0xFFB7B7C0;
-    static final int DEFAULT_ACCENT = 0xFFE3293F;
-    static final int BORDER = 0xFF34343E;
+    static final int DIM = 0xFFC0C6DB;
+    static final int DEFAULT_ACCENT = AmbientPalette.DEFAULT_ACCENT;
     static final int RATING = 0xFFF4C66F;
-    static final int FOCUS_SURFACE = 0xFF55555D;
-    static final int SELECTED_SURFACE = 0xFF28282F;
+    private static final int HAIRLINE = 0x29FFFFFF;
     static final long FOCUS_ANIM_MS = 180;
-    static final int SAFE_HORIZONTAL_DP = 48;
+    static final int SAFE_HORIZONTAL_DP = 40;
     static final int SAFE_VERTICAL_DP = 27;
     static final int RAIL_DP = 52;
     static final long ART_ANIM_MS = 190;
@@ -38,7 +34,16 @@ final class StreamUi {
     private static final int[] SELECTED = {android.R.attr.state_selected};
     private static final int[] DEFAULT = {};
 
+    // A palette contains only colors. Reuse it across cards without retaining activities.
+    private static AmbientPalette current = new AmbientPalette(DEFAULT_ACCENT);
+
     private StreamUi() {}
+
+    static AmbientPalette palette(Context context) {
+        int value = accent(context);
+        if (value != current.accent) current = new AmbientPalette(value);
+        return current;
+    }
 
     /** Honor the system-wide animator duration scale, including animations disabled. */
     static boolean motionEnabled() { return ValueAnimator.areAnimatorsEnabled(); }
@@ -51,34 +56,28 @@ final class StreamUi {
         UnifiedCatalogPrefs.prefs(context).edit().putInt(ACCENT_KEY, color).apply();
     }
 
-    static int shade(int color, float amount) {
-        return Color.rgb(Math.round(Color.red(color) * amount),
-                Math.round(Color.green(color) * amount), Math.round(Color.blue(color) * amount));
-    }
+    static int visibleAccent(Context context) { return palette(context).marker; }
 
-    static int visibleAccent(Context context) {
-        int color = accent(context);
-        return Color.luminance(color) < .13f ? readableAccent(context) : color;
-    }
+    static int readableAccent(Context context) { return palette(context).text; }
 
-    static int readableAccent(Context context) {
-        int color = accent(context);
-        return Color.rgb((Color.red(color) + 255) / 2, (Color.green(color) + 255) / 2,
-                (Color.blue(color) + 255) / 2);
-    }
-
-    private static GradientDrawable glass(Context c, int fill, int stroke, int width) {
+    private static GradientDrawable glass(Context c, int fill, int stroke) {
         GradientDrawable d = shape(c, fill, 10, Color.TRANSPARENT);
-        if (width > 0) d.setStroke(dp(c, width), stroke);
+        if (stroke != Color.TRANSPARENT) d.setStroke(Math.max(1, dp(c, 1)), stroke);
         return d;
     }
 
     static GradientDrawable panel(Context c) {
-        return glass(c, 0xF21C1C21, 0, 0);
+        return glass(c, AmbientPalette.alpha(palette(c).panel, 249), HAIRLINE);
     }
 
     static GradientDrawable rail(Context c) {
-        return shape(c, 0xFF121216, 0, Color.TRANSPARENT);
+        AmbientPalette colors = palette(c);
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{AmbientPalette.alpha(colors.rail, 249),
+                        AmbientPalette.mix(colors.rail, colors.secondary, .064f)});
+        d.setCornerRadius(dp(c, 6));
+        d.setStroke(1, 0x15FFFFFF);
+        return d;
     }
 
     static int dp(Context context, int value) {
@@ -100,17 +99,11 @@ final class StreamUi {
         return view;
     }
 
-    // Use subdued colors for apps that only provide an icon or a wordmark.
-    private static final int[] APP_BANNER_COLORS = {
-            0xFF344666, 0xFF4E3E63, 0xFF2C5156, 0xFF514639
-    };
-
-    static GradientDrawable appBannerBackground(Context c, String packageName) {
-        int color = APP_BANNER_COLORS[Math.floorMod(packageName.hashCode(), APP_BANNER_COLORS.length)];
-        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{color, 0xFF19191E});
-        background.setCornerRadius(dp(c, 10));
-        return background;
+    static TextView heading(Context c, String title) {
+        TextView heading = text(c, title, 35, WHITE, true);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setLetterSpacing(-.025f);
+        return heading;
     }
 
     static GradientDrawable shape(Context c, int color, int radius, int stroke) {
@@ -121,47 +114,43 @@ final class StreamUi {
         return d;
     }
 
-    static StateListDrawable state(Context c, int idle, int focus, int selected, int border) {
-        StateListDrawable d = new StateListDrawable();
-        d.addState(FOCUS, shape(c, focus, 10, border));
-        d.addState(SELECTED, shape(c, selected, 10, Color.TRANSPARENT));
-        d.addState(DEFAULT, shape(c, idle, 10, Color.TRANSPARENT));
-        return d;
+    static StateListDrawable cardFrame(Context c) {
+        StateListDrawable frame = new StateListDrawable();
+        frame.addState(FOCUS, shape(c, Color.TRANSPARENT, 10, Color.WHITE));
+        frame.addState(DEFAULT, glass(c, Color.TRANSPARENT, HAIRLINE));
+        return frame;
     }
 
     static StateListDrawable buttonBackground(Context c, boolean primary, boolean bare) {
+        AmbientPalette colors = palette(c);
         StateListDrawable drawable = new StateListDrawable();
-        Drawable active = glass(c, 0xFF34343A, 0, 0);
-        drawable.addState(new int[]{-android.R.attr.state_enabled}, glass(c, 0x301B1B21, 0, 0));
-        drawable.addState(FOCUS, glass(c, 0xFF55555D, 0, 0));
-        drawable.addState(new int[]{android.R.attr.state_activated}, glass(c, 0xFF34343A, 0, 0));
-        drawable.addState(SELECTED, active);
-        drawable.addState(DEFAULT, primary ? glass(c, 0xFF45454C, 0, 0)
-                : bare ? shape(c, Color.TRANSPARENT, 10, Color.TRANSPARENT) : panel(c));
+        drawable.addState(new int[]{-android.R.attr.state_enabled},
+                glass(c, AmbientPalette.alpha(colors.panel, 140), Color.TRANSPARENT));
+        drawable.addState(FOCUS, glass(c, colors.focused, WHITE));
+        drawable.addState(new int[]{android.R.attr.state_activated},
+                glass(c, colors.selected, colors.text));
+        drawable.addState(SELECTED, glass(c, colors.selected, colors.text));
+        drawable.addState(DEFAULT, primary ? glass(c, colors.selected, HAIRLINE)
+                : bare ? glass(c, Color.TRANSPARENT, Color.TRANSPARENT)
+                : glass(c, AmbientPalette.alpha(colors.button, 232), HAIRLINE));
         return drawable;
     }
 
-    /**
-     * The selected route is identified by its accent icon/text only. The stronger
-     * neutral surface is reserved for the item under DPAD focus; this avoids
-     * making two adjacent menu entries look simultaneously focused.
-     */
+    /** The selected section keeps the accent while a white outline identifies DPAD focus. */
     static void navigation(TextView control) {
         Context c = control.getContext();
-        int[] focused = {android.R.attr.state_focused};
-        int[] selected = {android.R.attr.state_selected};
-        int[] idle = {};
+        AmbientPalette palette = palette(c);
         StateListDrawable surfaces = new StateListDrawable();
-        surfaces.addState(focused, shape(c, FOCUS_SURFACE, 9, Color.TRANSPARENT));
-        surfaces.addState(selected, shape(c, SELECTED_SURFACE, 9, Color.TRANSPARENT));
-        surfaces.addState(idle, shape(c, Color.TRANSPARENT, 9, Color.TRANSPARENT));
+        surfaces.addState(FOCUS, glass(c, palette.focused, WHITE));
+        surfaces.addState(SELECTED, shape(c, palette.selected, 9, Color.TRANSPARENT));
+        surfaces.addState(DEFAULT, shape(c, Color.TRANSPARENT, 9, Color.TRANSPARENT));
         int left = control.getPaddingLeft(), top = control.getPaddingTop();
         int right = control.getPaddingRight(), bottom = control.getPaddingBottom();
         control.setBackground(surfaces);
         control.setPadding(left, top, right, bottom);
         ColorStateList colors = new ColorStateList(
-                new int[][]{focused, selected, idle},
-                new int[]{WHITE, readableAccent(c), DIM});
+                new int[][]{FOCUS, SELECTED, DEFAULT},
+                new int[]{WHITE, palette.text, DIM});
         control.setTextColor(colors);
         control.setCompoundDrawableTintList(colors);
     }
@@ -174,26 +163,30 @@ final class StreamUi {
     static void heroAction(TextView control, boolean primary) {
         Context c = control.getContext();
         StateListDrawable surface = new StateListDrawable();
-        surface.addState(new int[]{android.R.attr.state_focused},
-                shape(c, 0xFFFFFFFF, 8, 0xFF777780));
-        surface.addState(new int[]{},
-                shape(c, primary ? 0xFF45454C : 0xDD24242C, 8, Color.TRANSPARENT));
+        AmbientPalette palette = palette(c);
+        surface.addState(FOCUS, glass(c, Color.WHITE, palette.glow));
+        surface.addState(DEFAULT, glass(c, primary ? palette.selected
+                : AmbientPalette.alpha(palette.button, 227), HAIRLINE));
         control.setBackground(surface);
         ColorStateList colors = new ColorStateList(new int[][]{FOCUS, DEFAULT},
                 new int[]{0xFF151519, WHITE});
         control.setTextColor(colors);
         control.setCompoundDrawableTintList(colors);
-        control.setOnFocusChangeListener((view, focused) -> {
-            view.animate().cancel();
-            if (motionEnabled()) {
-                view.animate().scaleX(focused ? 1.035f : 1f)
-                        .scaleY(focused ? 1.035f : 1f)
-                        .setDuration(FOCUS_ANIM_MS).start();
-            } else {
-                view.setScaleX(focused ? 1.035f : 1f);
-                view.setScaleY(focused ? 1.035f : 1f);
-            }
-        });
+        control.setOnFocusChangeListener((view, focused) -> zoom(view, focused, 1.035f, 0));
+    }
+
+    static void zoom(View view, boolean focused, float scale, int elevation) {
+        view.animate().cancel();
+        float z = focused ? elevation : 0;
+        if (motionEnabled()) {
+            float target = focused ? scale : 1f;
+            view.animate().scaleX(target).scaleY(target).translationZ(z)
+                    .setDuration(FOCUS_ANIM_MS).start();
+        } else {
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setTranslationZ(z);
+        }
     }
 
     static void background(View view, boolean primary, boolean bare) {
@@ -251,10 +244,21 @@ final class StreamUi {
         control.setSwitchMinWidth(dp(c, 45));
         control.setSwitchPadding(dp(c, 12));
         control.setSplitTrack(false);
-        control.setThumbTintList(ColorStateList.valueOf(WHITE));
+        // The framework track is translucent on older TVs, even with an opaque tint.
+        GradientDrawable track = shape(c, WHITE, 12, Color.TRANSPARENT);
+        track.setSize(dp(c, 45), dp(c, 24));
+        control.setTrackDrawable(track);
+        GradientDrawable thumb = shape(c, WHITE, 12, Color.TRANSPARENT);
+        thumb.setSize(dp(c, 24), dp(c, 24));
+        // A transparent stroke insets the fill without changing Switch optical bounds.
+        thumb.setStroke(dp(c, 6), Color.TRANSPARENT);
+        control.setThumbDrawable(thumb);
+        AmbientPalette colors = palette(c);
+        control.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, DEFAULT}, new int[]{colors.onMarker, WHITE}));
         control.setTrackTintList(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, DEFAULT},
-                new int[]{visibleAccent(c), 0xFF575761}));
+                new int[]{colors.marker, 0xFF525C7A}));
         control.setChecked(value);
         control.setMinHeight(dp(c, 48));
         control.setGravity(Gravity.CENTER_VERTICAL);
@@ -268,9 +272,16 @@ final class StreamUi {
         Context c = input.getContext();
         input.setTextColor(WHITE);
         input.setHintTextColor(DIM);
+        AmbientPalette colors = palette(c);
+        input.setHighlightColor(AmbientPalette.alpha(colors.marker, 100));
+        if (android.os.Build.VERSION.SDK_INT >= 29 && input.getTextCursorDrawable() != null) {
+            Drawable cursor = input.getTextCursorDrawable().mutate();
+            cursor.setTint(colors.text);
+            input.setTextCursorDrawable(cursor);
+        }
         StateListDrawable surfaces = new StateListDrawable();
-        surfaces.addState(FOCUS, shape(c, 0xFF393940, 8, WHITE));
-        surfaces.addState(DEFAULT, shape(c, 0xFF24242B, 8, Color.TRANSPARENT));
+        surfaces.addState(FOCUS, glass(c, colors.focused, WHITE));
+        surfaces.addState(DEFAULT, glass(c, colors.button, HAIRLINE));
         input.setBackground(surfaces);
         input.setPadding(dp(c, 15), dp(c, 10), dp(c, 15), dp(c, 10));
     }
@@ -282,7 +293,8 @@ final class StreamUi {
                 dialog.setOnShowListener(ignored -> {
                     dialog.getWindow().setBackgroundDrawable(panel(c));
                     if (dialog.getListView() != null) {
-                        dialog.getListView().setSelector(glass(c, 0xFF55555D, 0, 0));
+                        AmbientPalette colors = palette(c);
+                        dialog.getListView().setSelector(glass(c, colors.focused, WHITE));
                         dialog.getListView().setDrawSelectorOnTop(false);
                     }
                     for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,
