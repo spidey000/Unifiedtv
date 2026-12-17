@@ -79,6 +79,46 @@ def capture(name):
     (a.output/'results.json').write_text(json.dumps(records,indent=2,ensure_ascii=False))
     print('Captured',name,actual,flush=True)
 
+def check_catalog_navigation():
+    """Exercise the debug APK on a disposable AVD using local catalog responses."""
+    def cache(endpoint, response):
+        # UnifiedCatalogApi.request uses Integer.toHexString(String.hashCode()).
+        code = 0
+        for char in endpoint:
+            code = (31 * code + ord(char)) & 0xffffffff
+        path = f'cache/unifiedtv_json/v2_ES_{code:x}.json'
+        cmd('shell', f"run-as {pkg} sh -c 'cat > {path}'",
+            input_data=json.dumps(response).encode())
+
+    cmd('shell', 'am', 'force-stop', pkg)
+    cmd('shell', 'run-as', pkg, 'mkdir', '-p', 'cache/unifiedtv_json')
+    # Non-URL poster paths keep the test independent of the image CDN.
+    movies = [dict(id=i, title=f'Prueba {i}', poster_path='local', release_date='2025-01-01')
+              for i in range(1, 5)]
+    for endpoint in ('/trending/movie/day?language=es-ES', '/trending/movie/week?language=es-ES',
+                     '/movie/now_playing?language=es-ES&region=ES', '/movie/popular?language=es-ES',
+                     '/movie/top_rated?language=es-ES'):
+        cache(endpoint, {'results': movies})
+    for movie in movies:
+        cache(f"/movie/{movie['id']}/watch/providers", {'results': {}})
+    prefs = (b'<map><boolean name="update_auto_check" value="false" />'
+             b'<boolean name="continue_home" value="false" />'
+             b'<string name="tmdb_v3_api_key">offline-fixture</string></map>')
+    cmd('shell', f"run-as {pkg} sh -c 'cat > shared_prefs/unifiedtv_catalog.xml'", input_data=prefs)
+    cmd('shell', 'am', 'start', '-n', component)
+    time.sleep(2)
+    for name, direction, expected in [
+            ('watch', 22, 'Ver ahora · Prueba 1'), ('info', 22, 'Más información · Prueba 1'),
+            ('next', 22, 'Ver ahora · Prueba 2'), ('previous', 21, 'Más información · Prueba 1'),
+            ('first_card', 20, 'Prueba 1'), ('second_card', 22, 'Prueba 2'),
+            ('back_card', 21, 'Prueba 1'), ('rail', 21, 'Inicio'), ('return', 22, 'Prueba 1')]:
+        key(direction)
+        capture('catalog_' + name)
+        focused = records[-1]['focused']
+        if not any(node.get('content-desc') == expected or node.get('text') == expected
+                   for node in focused):
+            raise AssertionError(f'{name}: expected {expected}, got {focused}')
+
 def configure(width,height,density):
     values = dict(line.split('=',1) for line in config.read_text().splitlines() if '=' in line)
     values = {k.strip():v.strip() for k,v in values.items()}
@@ -155,6 +195,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                         key(20,23)
                     await_text(heading)
                     capture(size+'_settings_'+section)
+                check_catalog_navigation()
         finally:
             try:
                 cmd('emu','kill')
