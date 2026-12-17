@@ -4,7 +4,6 @@
 const h=React.createElement;
 const IconData=window.UNIFIEDTV_ICONS;
 function Icon({name,size=20,color='currentColor'}){return h('svg',{className:'ico',width:size,height:size,viewBox:'0 0 24 24',color,'aria-hidden':true},(IconData[name]||IconData.info).map((path,i)=>h('path',{...path,key:i})));}
-function Wordmark({brand}){const src=window.UNIFIEDTV_WORDMARKS[brand];return src?h('img',{src,alt:brand,style:{maxWidth:'100%',maxHeight:'20px',objectFit:'contain'}}):brand;}
 const NAV=[['home','Inicio','house'],['movies','Películas','film'],['series','Series','tv'],['search','Buscar','search'],['watch','Seguir viendo','layers'],['apps','Apps y fuentes','apps'],['live','Entradas de TV','input']];
 const SETTINGS=[['appearance','Apariencia','palette'],['catalog','Catálogo','film'],['platforms','Plataformas','apps'],['watch','Seguir viendo','layers'],['updates','Actualizaciones','download'],['permissions','Permisos','check'],['recovery','Recuperación','house'],['about','Información','info']];
 const TITLES=[
@@ -23,10 +22,43 @@ const TITLES=[
 ];
 const APPS=[['Netflix','NETFLIX','#e50914','#120d0d'],['Prime Video','prime video','#00a8e1','#091b2a'],['Disney+','Disney+','#fff','#111d3c'],['HBO Max','HBO MAX','#c4a8ff','#20113b'],['Atresplayer','atresplayer','#ff9b3b','#1c1918'],['SkyShowtime','skyshowtime','#fff','#191530'],['Movistar Plus+','movistar plus+','#1fdfca','#0d252c'],['Apple TV','Apple TV+','#f1f1f1','#242428'],['YouTube','YouTube','#ff4040','#1e1a1a'],['Nuvio','nuvio','#d5b3fa','#2a2440'],['Stremio','stremio','#9e8cff','#211d37'],['Kodi','KODI','#55bcf2','#172c38'],['Plex','PLEX','#efbd63','#1e1c1a'],['Jellyfin','Jellyfin','#b28ef7','#20192e'],['Crunchyroll','crunchyroll','#f77c36','#301d15'],['Pluto TV','pluto tv','#fff','#151515'],['MUBI','MUBI','#f4f4f4','#151519'],['Paramount+','paramount+','#81bfff','#162846']];
 function Poster({item,index=0,watch=false,onDetails}){return h('button',{className:'poster',type:'button',title:item.name,onClick:()=>onDetails(item),onContextMenu:e=>{e.preventDefault();onDetails(item)},onKeyDown:e=>{if(e.key==='i'||e.key==='I'){e.preventDefault();onDetails(item)}}},
- h('div',{className:'poster-visual'},h('div',{className:'poster-art',style:{'--art1':item.bg,'--art2':item.glow}},h('div',{className:'poster-text'},item.name)),h('div',{className:'poster-mark'},h(Wordmark,{brand:item.brand})),h('div',{className:'poster-rating'},'★ ',item.rating),watch?h('div',{className:'watch-progress'},h('i',{style:{width:(27+index*8%61)+'%'}})):null),h('div',{className:'poster-caption'},h('div',{className:'poster-name'},item.name),h('div',{className:'poster-facts'},item.kind,' · ',item.yr)));}
+ h('div',{className:'poster-visual'},h('div',{className:'poster-art',style:{'--art1':item.bg,'--art2':item.glow}},h('div',{className:'poster-text'},item.name)),h('div',{className:'poster-rating'},'★ ',item.rating),watch?h('div',{className:'watch-progress'},h('i',{style:{width:(27+index*8%61)+'%'}})):null,h('div',{className:'poster-caption'},h('div',{className:'poster-name'},item.name),h('div',{className:'poster-provider'},item.brand),!watch&&h('div',{className:'poster-facts'},item.kind,' · ',item.yr))));}
 function Shelf({name,offset=0,onDetails}){return h('section',{className:'shelf'},h('h2',{className:'shelf-header'},name),h('div',{className:'cards'},Array.from({length:6},(_,i)=>h(Poster,{key:i,item:TITLES[(i+offset)%TITLES.length],index:i,onDetails}))));}
-function Hero({page,onDetails}){return h('div',{className:'hero'},h('div',{className:'hero-art'},h('div',{className:'hero-orbit'})),h('div',{className:'hero-copy'},h('div',{className:'hero-kicker'},'DESTACADO'),h('div',{className:'hero-title'},page==='series'?'Ecos del mañana':'El último horizonte'),h('div',{className:'hero-meta'},h('span',{className:'hero-rating'},'★ 8,6'),h('span',null,'2026'),h('span',null,'Ciencia ficción · Suspense')),h('div',{className:'hero-desc'},'Una aventura que cambia las reglas del universo conocido. Descubre la historia en tus plataformas de streaming.'),h('div',{className:'hero-actions'},h('button',{className:'hero-button primary',onClick:()=>onDetails(TITLES[0])},'Ver ahora'),h('button',{className:'hero-button',onClick:()=>onDetails(TITLES[0])},'Más información'))));}
-function CatPage({page,mode,onDetails}){const cats=['Destacados','Más vistos','Novedades','Populares','Mejor valorados'];return h('div',{className:'frag'},h(Hero,{page,onDetails}),page==='home'?h('div',{className:'shelves'},h(Shelf,{name:'Seguir viendo',offset:6,onDetails})):null,mode==='columns'?h('div',{className:'columns-catalog'},cats.map((name,i)=>h('div',{className:'category-column',key:name},h('h2',{className:'shelf-header'},name),h('div',{className:'cards'},Array.from({length:4},(_,j)=>h(Poster,{item:TITLES[(i*2+j)%TITLES.length],key:j,onDetails})))))):h('div',{className:'shelves'},cats.map((name,i)=>h(Shelf,{name,key:name,offset:i*2,onDetails}))))}
+class Hero extends React.Component {
+ constructor(props){super(props);this.state={index:0};}
+ render(){
+ const {page,onDetails}=this.props;
+ const {index}=this.state;
+ const setIndex=index=>this.setState({index});
+ const titles=TITLES.filter(t=>t.kind===(page==='series'?'Serie':'Película')).slice(0,4);
+ const item=titles[index];
+ function navigate(e){
+  const [watch,info]=e.currentTarget.querySelectorAll('button');
+  if(e.key==='ArrowRight'){
+   if(e.target===watch)info.focus();
+   else {setIndex((index+1)%titles.length);watch.focus();}
+  }else if(e.key==='ArrowLeft'){
+   if(e.target===info)watch.focus();
+   else if(index){setIndex(index-1);info.focus();}
+   else document.querySelector('.nav-entry.active').focus();
+  }else if(e.key==='ArrowDown')document.querySelector('.poster').focus();
+  else return;
+  e.preventDefault();
+ }
+ return h('div',{className:'hero'},
+  h('div',{className:'hero-art'},h('div',{className:'hero-orbit'})),
+  h('div',{className:'hero-copy'},
+   h('div',{className:'hero-kicker'},'DESTACADO'),
+   h('div',{className:'hero-title'},item.name),
+   h('div',{className:'hero-meta'},h('span',{className:'hero-rating'},'★ '+item.rating),h('span',null,item.yr),h('span',null,item.kind)),
+   h('div',{className:'hero-desc'},'Una aventura que cambia las reglas del universo conocido. Descubre la historia en tus plataformas de streaming.'),
+   h('div',{className:'hero-actions',onKeyDown:navigate},
+    h('button',{className:'hero-button primary',onClick:()=>onDetails(item)},'Ver ahora'),
+    h('button',{className:'hero-button',onClick:()=>onDetails(item)},'Más información'))),
+  h('div',{className:'hero-dots'},titles.map((_,i)=>h('i',{key:i,className:i===index?'current':''}))));
+ }
+}
+function CatPage({page,mode,onDetails}){const cats=['Destacados','Más vistos','Novedades','Populares','Mejor valorados'];return h('div',{className:'frag'},h(Hero,{key:page,page,onDetails}),page==='home'?h('div',{className:'shelves'},h(Shelf,{name:'Seguir viendo',offset:6,onDetails})):null,mode==='columns'?h('div',{className:'columns-catalog'},cats.map((name,i)=>h('div',{className:'category-column',key:name},h('h2',{className:'shelf-header'},name),h('div',{className:'cards'},Array.from({length:4},(_,j)=>h(Poster,{item:TITLES[(i*2+j)%TITLES.length],key:j,onDetails})))))):h('div',{className:'shelves'},cats.map((name,i)=>h(Shelf,{name,key:name,offset:i*2,onDetails}))))}
 function PageHeader({title,subtitle}){return h('header',{className:'page-head'},h('div',{className:'page-subtitle'},subtitle),h('h1',{className:'page-title'},title));}
 function MainContent({page,mode,setPage,setModal}){const details=item=>setModal('details:'+item.name);switch(page){
 case'home':case'movies':case'series':return h(CatPage,{page,mode,onDetails:details});
@@ -44,7 +76,7 @@ const desc=t=>h('div',{className:'settings-description'},t);
 const group=t=>h('h3',{className:'settings-group'},t);
 let blocks=[];
 switch(section){
-case'appearance':blocks=[desc('Color de acento'),h('div',{className:'swatches'},[['Rojo','#e3293f'],['Ámbar','#ff9b45'],['Verde','#26bc91'],['Azul','#468dff'],['Violeta','#b472f1']].map(([name,color])=>h('button',{className:'swatch'+(name==='Rojo'?' selected':''),key:name,onClick:()=>{document.documentElement.style.setProperty('--accent',color);}},h('i',{className:'disc',style:{background:color}}),name))),action('Color personalizado','#E3293F','customcolor'),action('Restablecer el color','','reset'),group('CARÁTULAS'),action('Overlay de la plataforma','Logotipo con nombre','overlay'),toggle('Mostrar puntuación TMDB (★)',true),desc('Puedes ocultar las insignias y las valoraciones sin cambiar la disponibilidad ni la reproducción.')];break;
+case'appearance':blocks=[desc('Color de acento'),h('div',{className:'swatches'},[['Rojo','#e3293f'],['Ámbar','#ff9b45'],['Verde','#26bc91'],['Azul','#468dff'],['Violeta','#b472f1']].map(([name,color])=>h('button',{className:'swatch'+(name==='Rojo'?' selected':''),key:name,onClick:()=>{document.documentElement.style.setProperty('--accent',color);}},h('i',{className:'disc',style:{background:color}}),name))),action('Color personalizado','#E3293F','customcolor'),action('Restablecer el color','','reset'),group('CARÁTULAS'),toggle('Mostrar plataforma bajo el título del catálogo',true),toggle('Mostrar puntuación TMDB (★)',true)];break;
 case'catalog':blocks=[desc('Elige qué se muestra al abrir UnifiedTV y conecta el catálogo de películas y series.'),action('Configurar TMDB desde el móvil','','qr'),action('Introducir clave de TMDB con el mando','','key'),action('Región de disponibilidad','España','region'),group('DISTRIBUCIÓN'),desc('Filas horizontales (predeterminado) o secciones en columnas, cada categoría con dos subcolumnas de pósteres 2:3.'),toggle('Categorías en columnas · 2 pósteres por fila',false),toggle('Incluir servicios gratuitos y con anuncios',true),desc('La clave personal v3 de TMDB se guarda únicamente en esta TV.')];break;
 case'platforms':blocks=[desc('Servicios disponibles según TMDB en tu región. Solo aparecen al abrir un título cuando existe disponibilidad confirmada.'),action('Permitir enlaces de fichas de Android TV','','permission'),group('PLATAFORMAS DISPONIBLES'),...['Netflix','Prime Video','Disney+','HBO Max','Apple TV+','SkyShowtime','Movistar Plus+','Atresplayer'].map(name=>toggle(name+' · Instalada',true)),group('REPRODUCTORES'),desc('Nuvio y Stremio pueden abrir fichas. Otras aplicaciones pueden requerir buscar manualmente.'),...['Nuvio','Stremio','Kodi','Plex','Jellyfin','Emby'].map(name=>toggle(name+' · Instalada',true)),action('Elegir otras apps instaladas para reproducir','','otherapps')];break;
 case'watch':blocks=[desc('Solo se muestran los títulos que las aplicaciones comparten con Android TV Watch Next.'),toggle('Activar Seguir viendo unificado',true),toggle('Mostrar Seguir viendo en Inicio',true),action('Progreso mínimo','5 % o 5 min','minimum'),toggle('Incluir siguiente episodio',true),toggle('Consultar canales de progreso (Stremio y Nuvio)',true),toggle('Ocultar títulos completados (95 % o más)',true),toggle('Incluir otras apps que compartan Watch Next',false),action('Antigüedad máxima','90 días','age'),group('FUENTES DE SEGUIR VIENDO'),...['Netflix','Prime Video','Disney+','HBO Max','Stremio','Nuvio'].map(name=>toggle(name+' · Instalada',true))];break;
@@ -55,13 +87,18 @@ case'about':blocks=[desc('UnifiedTV combina resultados de TMDB con la disponibil
 }
 return h('div',{className:'frag'},h('h1',{className:'settings-h1'},SETTINGS.find(x=>x[0]===section)?.[1]||'Ajustes'),...blocks.map((n,i)=>React.isValidElement(n)?React.cloneElement(n,{key:i}):n));}
 function Settings({section,setSection,setPage,setModal,flags,setFlags}){return h('div',{className:'settings-shell'},h('aside',{className:'settings-sidebar'},h('h1',{className:'settings-title'},'Ajustes'),...SETTINGS.map(([id,label,ico])=>h('button',{className:'settings-nav-row'+(section===id?' selected':''),key:id,onClick:()=>setSection(id)},h(Icon,{name:ico,size:20}),label)),h('button',{className:'settings-nav-row',onClick:()=>setPage('home')},h(Icon,{name:'back',size:20}),'Volver')),h('main',{className:'settings-content',key:section},h(SettingsContent,{section,setModal,flags,setFlags})),h('div',{className:'audit-note'},'SIMULACIÓN DE REVISIÓN • NO ES UNA APK'))}
-function Modal({kind,close}){if(!kind)return null;let title='Confirmación',desc='Este control abre una acción del sistema Android TV, no disponible en la previsualización del navegador.';if(kind==='qr'){title='Conectar TMDB con el móvil';desc='Escanea el código QR desde tu móvil, introduce tu clave de TMDB y confirma en el televisor.'}if(kind==='overlay'){title='Plataforma en los pósteres';desc='Logotipo con nombre · Icono de la app · No mostrar'}if(kind==='recover'){title='Recuperar inicio original';desc='Se abriría el selector de aplicación Home de Android TV. UnifiedTV permanecería instalada.'}if(kind.startsWith('details:')){title=kind.slice(8);desc='Ficha completa del título con sinopsis, reparto, géneros, temporadas y disponibilidad por plataforma.'}if(kind.startsWith('app:')){title=kind.slice(4);desc='El botón abriría esta aplicación instalada en Android TV.'}
+function Modal({kind,close}){if(!kind)return null;let title='Confirmación',desc='Este control abre una acción del sistema Android TV, no disponible en la previsualización del navegador.';if(kind==='qr'){title='Conectar TMDB con el móvil';desc='Escanea el código QR desde tu móvil, introduce tu clave de TMDB y confirma en el televisor.'}if(kind==='recover'){title='Recuperar inicio original';desc='Se abriría el selector de aplicación Home de Android TV. UnifiedTV permanecería instalada.'}if(kind.startsWith('details:')){title=kind.slice(8);desc='Ficha completa del título con sinopsis, reparto, géneros, temporadas y disponibilidad por plataforma.'}if(kind.startsWith('app:')){title=kind.slice(4);desc='El botón abriría esta aplicación instalada en Android TV.'}
 return h('div',{className:'dialog-backdrop',onClick:close},h('div',{className:'dialog',role:'dialog','aria-modal':true,'aria-label':title,onClick:e=>e.stopPropagation()},h('div',{className:'dialog-title'},title),h('p',{className:'dialog-desc'},desc),kind==='qr'?h('div',{className:'qr-demo'},'QR DEMO'):null,h('div',{className:'dialog-actions'},h('button',{onClick:close},'Cancelar'),h('button',{className:'primary',onClick:close},'Aceptar'))));}
 class App extends React.Component {
  constructor(props){super(props);const q=new URLSearchParams(window.__PREVIEW_PARAMS||window.location.search);this.state={page:q.get('page')||'home',section:q.get('section')||'appearance',mode:q.get('mode')||'rows',modal:q.get('dialog')||null,flags:{},expanded:q.get('nav')==='expanded'};this.onKey=this.onKey.bind(this);}
  componentDidMount(){window.addEventListener('keydown',this.onKey);}
  componentWillUnmount(){window.removeEventListener('keydown',this.onKey);}
- onKey(e){if(e.key==='Escape'||e.key==='Backspace'){this.setState(s=>({modal:null,page:s.modal?s.page:s.page==='settings'?'home':'home'}));}if(e.key==='F2')this.setState(s=>({expanded:!s.expanded}));}
+ onKey(e){
+  if(!this.state.modal && e.key==='ArrowRight' && e.target.matches('.nav-entry.active')){
+   const watch=document.querySelector('.hero-button');
+   if(watch){e.preventDefault();watch.focus();}
+  }
+  if(e.key==='Escape'||e.key==='Backspace'){this.setState(s=>({modal:null,page:s.modal?s.page:s.page==='settings'?'home':'home'}));}if(e.key==='F2')this.setState(s=>({expanded:!s.expanded}));}
  render(){const {page,section,mode,modal,flags,expanded}=this.state;
   const setPage=p=>this.setState({page:p});
   const setSection=s=>this.setState({section:s});

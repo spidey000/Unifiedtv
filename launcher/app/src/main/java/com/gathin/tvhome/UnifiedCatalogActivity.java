@@ -71,6 +71,12 @@ public final class UnifiedCatalogActivity extends Activity {
     private boolean focusWatchGrid;
     private String returnFocusKey, pendingFocusKey;
     private int returnScrollY;
+    private LinearLayout rail;
+    private View pendingEntry, lastPoster;
+    private boolean loadingHero;
+    private int loadingShelves;
+    private TextView reload;
+    private Spotlight spotlightState;
 
     private void restoreContentFocus() {
         if (pendingFocusKey == null) return;
@@ -128,30 +134,63 @@ public final class UnifiedCatalogActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN
-                && event.getKeyCode() >= KeyEvent.KEYCODE_DPAD_UP
-                && event.getKeyCode() <= KeyEvent.KEYCODE_DPAD_CENTER) pendingFocusKey = null;
         View focused = getCurrentFocus();
-        if (event.getAction() == KeyEvent.ACTION_DOWN
-                && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN
-                && focused != null && ("hero:watch".equals(focused.getTag())
-                || "hero:details".equals(focused.getTag()))) {
-            View first = firstContentCard(pageBody);
-            if (first != null && first.requestFocus()) {
-                first.requestRectangleOnScreen(new android.graphics.Rect(
-                        0, 0, first.getWidth(), first.getHeight()), false);
+        int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_DOWN && focused != null) {
+            pendingEntry = null;
+            if (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER)
+                pendingFocusKey = null;
+            if (reload != null && key == KeyEvent.KEYCODE_DPAD_RIGHT
+                    && TvSpatialNavigation.inside(rail, focused)) {
+                enterCatalog(focused);
+                return true;
+            }
+            if (spotlightState != null && spotlightState.handle(focused, key)) return true;
+            if ((key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)
+                    && isPoster(focused) && focused.getParent() instanceof LinearLayout
+                    && focused.getParent().getParent() instanceof HorizontalScrollView) {
+                LinearLayout row = (LinearLayout) focused.getParent();
+                int index = row.indexOfChild(focused);
+                boolean left = key == KeyEvent.KEYCODE_DPAD_LEFT;
+                View next = row.getChildAt(index + (left ? -1 : 1));
+                if (left && index == 0) routes.get(page).requestFocus();
+                else if (next != null && next.isFocusable()) next.requestFocus();
                 return true;
             }
         }
-        return (spatial != null && spatial.onKey(getCurrentFocus(), event))
+        return (spatial != null && spatial.onKey(focused, event))
                 || super.dispatchKeyEvent(event);
     }
 
-    private View firstContentCard(View view) {
+    private void enterCatalog(View origin) {
+        if (lastPoster != null && lastPoster.isShown() && lastPoster.requestFocus()) return;
+        if (loadingHero) {
+            pendingEntry = origin;
+            return;
+        }
+        View target = spotlightState == null ? null : spotlightState.watch;
+        if (target == null) target = firstContentCard(pageBody);
+        if (target != null) target.requestFocus();
+        else if (loadingShelves > 0) pendingEntry = origin;
+        else reload.requestFocus();
+    }
+
+    private void shelfFinished(boolean featured) {
+        if (featured) loadingHero = false;
+        loadingShelves--;
+        View origin = pendingEntry;
+        pendingEntry = null;
+        if (origin != null && origin.isFocused() && resumed) enterCatalog(origin);
+    }
+
+    private boolean isPoster(View view) {
         Object tag = view.getTag();
-        if (view.isFocusable() && view.isEnabled() && tag instanceof String
-                && (((String) tag).startsWith("media:") || ((String) tag).startsWith("watch:")))
-            return view;
+        return tag instanceof String && (((String) tag).startsWith("media:")
+                || ((String) tag).startsWith("watch:"));
+    }
+
+    private View firstContentCard(View view) {
+        if (view.isFocusable() && view.isEnabled() && isPoster(view)) return view;
         if (view instanceof android.view.ViewGroup) {
             android.view.ViewGroup group = (android.view.ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
@@ -217,7 +256,7 @@ public final class UnifiedCatalogActivity extends Activity {
         root.setBackgroundColor(StreamUi.BLACK);
         root.setPadding(dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP),
                 dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP));
-        LinearLayout rail = StreamUi.column(this);
+        rail = StreamUi.column(this);
         rail.setBackgroundColor(0xF516161C);
         rail.setPadding(dp(7), dp(10), dp(7), dp(10));
         TextView mark = text(getString(R.string.unifiedtv_name), 17, StreamUi.WHITE, true);
@@ -255,6 +294,8 @@ public final class UnifiedCatalogActivity extends Activity {
         spatial.setPreferredRail(routes.get(page));
         railFocus = (previous, current) -> {
             spatial.remember(current);
+            if (reload != null && TvSpatialNavigation.inside(viewport, current))
+                lastPoster = isPoster(current) ? current : null;
             if (TvSpatialNavigation.inside(scroll, current)) revealContentFocus(current);
             boolean hadFocus = previous != null && previous.getParent() == rail;
             boolean hasFocus = current != null && current.getParent() == rail;
@@ -292,7 +333,13 @@ public final class UnifiedCatalogActivity extends Activity {
             // Android already returns content coordinates; adding scrollY would double-count it.
             int delta = TvFocusViewport.scrollDelta(bounds.top, bounds.bottom,
                     scroll.getScrollY(), scroll.getHeight(), dp(14));
-            if (delta != 0) scroll.smoothScrollBy(0, delta);
+            if (spotlightState != null && (focused == spotlightState.watch || focused == spotlightState.details)) {
+                if (!StreamUi.motionEnabled()) scroll.scrollTo(0, 0);
+                else if (scroll.getScrollY() != 0) scroll.smoothScrollTo(0, 0);
+            } else if (delta != 0) {
+                if (StreamUi.motionEnabled()) scroll.smoothScrollBy(0, delta);
+                else scroll.scrollBy(0, delta);
+            }
         });
     }
 
@@ -351,6 +398,12 @@ public final class UnifiedCatalogActivity extends Activity {
 
     private void show(Page destination, boolean refresh) {
         page = destination;
+        pendingEntry = null;
+        lastPoster = null;
+        spotlightState = null;
+        reload = null;
+        loadingShelves = 0;
+        loadingHero = false;
         if (spatial != null) spatial.setPreferredRail(routes.get(page));
         if (page != Page.WATCH) focusWatchGrid = false;
         int stamp = ++revision;
@@ -383,6 +436,7 @@ public final class UnifiedCatalogActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        pendingEntry = null;
         resumed = false;
         super.onPause();
     }
@@ -407,7 +461,7 @@ public final class UnifiedCatalogActivity extends Activity {
                             i == 0 ? spotlight : null);
                 }
             }
-            link("Recargar catálogo", R.drawable.uic_refresh_cw, v -> {
+            reload = link("Recargar catálogo", R.drawable.uic_refresh_cw, v -> {
                 Page current = page;
                 show(current, true);
                 routes.get(current).requestFocus();
@@ -440,18 +494,20 @@ public final class UnifiedCatalogActivity extends Activity {
         link(label, R.drawable.uic_arrow_right, click);
     }
 
-    private void link(String label, int icon, View.OnClickListener click) {
+    private TextView link(String label, int icon, View.OnClickListener click) {
         TextView button = StreamUi.control(this, label, icon, false, click);
         leftToRail(button);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMargins(dp(24), dp(6), dp(24), dp(8));
         pageBody.addView(button, lp);
+        return button;
     }
 
     private void leftToRail(View view) {
         TextView route = routes.get(page);
         view.setNextFocusLeftId(route.getId());
-        if (route.getNextFocusRightId() == View.NO_ID) route.setNextFocusRightId(view.getId());
+        if (loadingShelves == 0 && route.getNextFocusRightId() == View.NO_ID)
+            route.setNextFocusRightId(view.getId());
     }
 
     private FrameLayout hero(String badge, String heading, String caption) {
@@ -510,11 +566,44 @@ public final class UnifiedCatalogActivity extends Activity {
         return panel;
     }
 
-    private static final class Spotlight {
+    private final class Spotlight {
         final ImageView backdrop;
         final LinearLayout copy;
         final TextView title, score, meta, caption;
-        int index;
+        int index, count, artworkRequest;
+        TextView watch, details;
+        Runnable update;
+
+        boolean handle(View focused, int key) {
+            if (focused != watch && focused != details) return false;
+            switch (key) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    View first = firstContentCard(pageBody);
+                    if (first != null) first.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    if (focused == watch) details.requestFocus();
+                    else if (count > 1) {
+                        index = (index + 1) % count;
+                        update.run();
+                        watch.requestFocus();
+                    }
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    if (focused == details) watch.requestFocus();
+                    else if (index == 0) routes.get(page).requestFocus();
+                    else {
+                        index--;
+                        update.run();
+                        details.requestFocus();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
 
         Spotlight(ImageView backdrop, LinearLayout copy, TextView title, TextView score, TextView meta, TextView caption) {
             this.backdrop = backdrop;
@@ -554,8 +643,12 @@ public final class UnifiedCatalogActivity extends Activity {
         panel.addView(selection, position);
 
         int count = Math.min(4, result.size());
+        spotlightState = hero;
+        hero.count = count;
+        hero.watch = watch;
+        hero.details = details;
         List<View> dots = new ArrayList<>(count);
-        Runnable update = () -> {
+        hero.update = () -> {
             int index = hero.index;
             UnifiedCatalogApi.Media current = result.get(index);
             hero.title.setText(current.title);
@@ -565,10 +658,9 @@ public final class UnifiedCatalogActivity extends Activity {
             hero.meta.setPadding(showRating ? dp(8) : 0, 0, 0, 0);
             hero.meta.setText(kindAndYear(current));
             hero.caption.setText(current.overview);
-            hero.backdrop.animate().cancel();
-            hero.backdrop.setAlpha(0f);
-            hero.backdrop.setImageDrawable(null);
-            watch.setEnabled(true);
+            int request = ++hero.artworkRequest;
+            watch.setContentDescription("Ver ahora · " + current.title);
+            details.setContentDescription("Más información · " + current.title);
             for (int i = 0; i < dots.size(); i++) dots.get(i).setSelected(i == index);
             art.execute(() -> {
                 if (revision != stamp) return;
@@ -576,25 +668,28 @@ public final class UnifiedCatalogActivity extends Activity {
                         ? UnifiedCatalogApi.backdrop(this, current.backdrop)
                         : UnifiedCatalogApi.poster(this, current.poster);
                 runOnUiThread(() -> {
-                    if (live(stamp) && hero.index == index) {
+                    if (!live(stamp) || request != hero.artworkRequest) return;
+                    Drawable previous = hero.backdrop.getDrawable();
+                    if (previous instanceof android.graphics.drawable.TransitionDrawable)
+                        previous = ((android.graphics.drawable.TransitionDrawable) previous).getDrawable(1);
+                    if (previous == null || bitmap == null || !StreamUi.motionEnabled()) {
                         hero.backdrop.setImageBitmap(bitmap);
-                        if (StreamUi.motionEnabled() && bitmap != null) {
-                            hero.backdrop.animate().alpha(1f).setDuration(StreamUi.ART_ANIM_MS).start();
-                        } else {
-                            hero.backdrop.setAlpha(1f);
-                        }
+                        return;
                     }
+                    // Keep just two layers, even when the user holds the arrow down.
+                    previous.setAlpha(255);
+                    Drawable next = new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
+                    android.graphics.drawable.TransitionDrawable transition =
+                            new android.graphics.drawable.TransitionDrawable(new Drawable[]{previous, next});
+                    hero.backdrop.setImageDrawable(transition);
+                    transition.startTransition((int) StreamUi.ART_ANIM_MS);
                 });
             });
         };
         for (int i = 0; i < count && count > 1; i++) {
             int target = i;
             FrameLayout dot = new FrameLayout(this);
-            dot.setId(View.generateViewId());
-            dot.setFocusable(true);
             dot.setContentDescription(getString(R.string.spotlight_position, i + 1, count));
-            dot.setForeground(StreamUi.state(this, Color.TRANSPARENT, Color.TRANSPARENT,
-                    Color.TRANSPARENT, StreamUi.WHITE));
             View light = new View(this);
             light.setDuplicateParentStateEnabled(true);
             android.graphics.drawable.StateListDrawable fill = new android.graphics.drawable.StateListDrawable();
@@ -606,12 +701,13 @@ public final class UnifiedCatalogActivity extends Activity {
             dot.setOnClickListener(v -> {
                 if (hero.index == target) return;
                 hero.index = target;
-                update.run();
+                hero.update.run();
             });
+            dot.setFocusable(false);
             selection.addView(dot, new LinearLayout.LayoutParams(dp(17), dp(27)));
             dots.add(dot);
         }
-        update.run();
+        hero.update.run();
         restoreContentFocus();
     }
 
@@ -689,14 +785,24 @@ public final class UnifiedCatalogActivity extends Activity {
     private interface Result { void accept(List<UnifiedCatalogApi.Media> result); }
 
     private void requestList(int stamp, String kind, String category, String search, boolean refresh,
-                             Result done, Runnable failed) {
+                             boolean featured, Result done, Runnable failed) {
+        loadingShelves++;
+        if (featured) loadingHero = true;
         data.execute(() -> {
             if (revision != stamp) return;
             try {
                 List<UnifiedCatalogApi.Media> result = UnifiedCatalogApi.list(this, kind, category, search, refresh);
-                runOnUiThread(() -> { if (live(stamp)) done.accept(result); });
+                runOnUiThread(() -> {
+                    if (!live(stamp)) return;
+                    done.accept(result);
+                    shelfFinished(featured);
+                });
             } catch (Exception ignored) {
-                runOnUiThread(() -> { if (live(stamp)) failed.run(); });
+                runOnUiThread(() -> {
+                    if (!live(stamp)) return;
+                    failed.run();
+                    shelfFinished(featured);
+                });
             }
         });
     }
@@ -711,7 +817,7 @@ public final class UnifiedCatalogActivity extends Activity {
         // Keep shelf positions stable while all five TMDB requests resolve independently.
         row.setMinimumHeight(dp(tileHeight() + 32));
         row.addView(text("Cargando…", 15, StreamUi.DIM, false));
-        requestList(stamp, kind, category, search, refresh, result -> {
+        requestList(stamp, kind, category, search, refresh, spotlight != null, result -> {
             row.removeAllViews();
             if (result.isEmpty()) { row.addView(text("Sin títulos", 15, StreamUi.DIM, false)); return; }
             if (spotlight != null) bindHero(spotlight, result, stamp);
@@ -727,14 +833,14 @@ public final class UnifiedCatalogActivity extends Activity {
                 LinearLayout caption = caption(card);
                 TextView title = posterTitle(media.title);
                 caption.addView(title);
+                TextView provider = providerName(caption, "");
                 TextView facts = singleLine(kindAndYear(media), 10, StreamUi.DIM, false);
                 caption.addView(facts);
                 if (UnifiedCatalogPrefs.showRatings(this) && media.hasRating()) rating(card, media.ratingText());
-                ImageView providerIcon = providerIcon(card);
                 card.setContentDescription(media.title + (UnifiedCatalogPrefs.showRatings(this) && media.hasRating() ? ", valoración TMDB " + media.ratingText() : ""));
                 loads.add(once(() -> {
                     image(stamp, cover, () -> UnifiedCatalogApi.poster(this, media.poster));
-                    loadProviderIcon(stamp, media, card, providerIcon);
+                    loadProviderName(stamp, media, card, provider);
                 }));
                 bindTileFocus(card, loads, i, facts);
             }
@@ -797,7 +903,7 @@ public final class UnifiedCatalogActivity extends Activity {
             section.addView(posters);
             TextView status = text("Cargando…", 12, StreamUi.DIM, false);
             posters.addView(status);
-            requestList(stamp, kind, FILTERS[category], "", refresh, result -> {
+            requestList(stamp, kind, FILTERS[category], "", refresh, category == 0, result -> {
                 posters.removeAllViews();
                 if (result.isEmpty()) {
                     posters.addView(text("Sin títulos", 12, StreamUi.DIM, false));
@@ -823,14 +929,14 @@ public final class UnifiedCatalogActivity extends Activity {
                     LinearLayout caption = caption(card);
                     TextView title = posterTitle(media.title);
                     caption.addView(title);
+                    TextView provider = providerName(caption, "");
                     caption.addView(singleLine(kindAndYear(media), 9, StreamUi.DIM, false));
                     if (UnifiedCatalogPrefs.showRatings(this) && media.hasRating()) rating(card, media.ratingText());
-                    ImageView icon = providerIcon(card);
                     card.setContentDescription(media.title + (UnifiedCatalogPrefs.showRatings(this) && media.hasRating()
                             ? " · ★ " + media.ratingText() : ""));
                     Runnable load = once(() -> {
                         image(stamp, cover, () -> UnifiedCatalogApi.poster(this, media.poster));
-                        loadProviderIcon(stamp, media, card, icon);
+                        loadProviderName(stamp, media, card, provider);
                     });
                     cards.add(card);
                     loaders.add(load);
@@ -860,65 +966,27 @@ public final class UnifiedCatalogActivity extends Activity {
         }
     }
 
-    /** Transparent provider identity, independent of content-link availability. */
-    private ImageView providerIcon(FrameLayout card) {
-        ImageView icon = new ImageView(this);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        icon.setPadding(dp(5), dp(3), dp(5), dp(3));
-        icon.setBackground(null);
-        icon.setVisibility(View.GONE);
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        // Horizontal wordmark badge: avoids the unreadable 29x29 TMDB icon.
-        FrameLayout.LayoutParams spot = new FrameLayout.LayoutParams(dp(70), dp(30),
-                Gravity.TOP | Gravity.START);
-        spot.setMargins(dp(6), dp(5), 0, 0);
-        card.addView(icon, spot);
-        return icon;
+    private TextView providerName(LinearLayout caption, String name) {
+        TextView label = singleLine(name, 9, StreamUi.WHITE, true);
+        label.setVisibility(name.isEmpty() ? View.GONE : View.VISIBLE);
+        caption.addView(label);
+        return label;
     }
 
-    private void loadProviderIcon(int stamp, UnifiedCatalogApi.Media media, FrameLayout card,
-                                  ImageView icon) {
+    private void loadProviderName(int stamp, UnifiedCatalogApi.Media media, FrameLayout card,
+                                  TextView label) {
+        if (!UnifiedCatalogPrefs.showProviderName(this)) return;
         providerArt.execute(() -> {
             if (revision != stamp) return;
             try { UnifiedCatalogApi.availability(this, media); }
             catch (Exception ignored) { return; }
             UnifiedCatalogPrefs.Provider provider = UnifiedCatalogRoute.badgeProvider(this, media);
-            if (provider == null || revision != stamp) return;
-            String packageName = provider.installedPackage(this);
-            String badge = UnifiedCatalogPrefs.posterBadge(this);
-            if (UnifiedCatalogPrefs.BADGE_HIDDEN.equals(badge)) return;
-            boolean appIcon = UnifiedCatalogPrefs.BADGE_APP_ICON.equals(badge);
-            int wordmark = appIcon ? 0 : UnifiedProviderWordmarks.forKey(provider.key);
-            Drawable installedIcon = null;
-            if (appIcon) {
-                try { installedIcon = getPackageManager().getApplicationIcon(packageName); }
-                catch (PackageManager.NameNotFoundException ignored) { }
-            }
-            final Drawable appDrawable = installedIcon;
-            // Unknown brands use plain transparent text, never an opaque TMDB logo tile.
-            final Drawable textLogo = !appIcon && wordmark == 0
-                    ? UnifiedProviderWordmarks.textLogo(this, provider.name) : null;
-            if (appIcon && appDrawable == null) return;
+            if (provider == null) return;
             runOnUiThread(() -> {
                 if (!live(stamp)) return;
-                FrameLayout.LayoutParams slot = (FrameLayout.LayoutParams) icon.getLayoutParams();
-                slot.width = dp(appIcon ? 30 : 70);
-                slot.height = dp(30);
-                icon.setLayoutParams(slot);
-                icon.clearColorFilter();
-                if (appIcon) {
-                    icon.setImageDrawable(appDrawable);
-                } else if (wordmark != 0) {
-                    icon.setImageResource(wordmark);
-                    UnifiedProviderWordmarks.applyTint(icon, wordmark);
-                } else {
-                    icon.setImageDrawable(textLogo);
-                }
-                icon.setVisibility(View.VISIBLE);
-                card.setContentDescription(media.title + (provider == UnifiedCatalogPrefs.NUVIO
-                        ? " · Proveedor P2P de último recurso: " : " · Disponible en: ")
-                        + provider.name + (UnifiedCatalogPrefs.showRatings(this) && media.hasRating()
-                        ? " · ★ " + media.ratingText() : ""));
+                label.setText(provider.name);
+                label.setVisibility(View.VISIBLE);
+                card.setContentDescription(card.getContentDescription() + " · " + provider.name);
             });
         });
     }
@@ -938,7 +1006,8 @@ public final class UnifiedCatalogActivity extends Activity {
         if (!(candidate instanceof HorizontalScrollView)) return;
         HorizontalScrollView shelf = (HorizontalScrollView) candidate;
         int position = Math.max(0, focused.getLeft() - dp(CONTENT_START));
-        shelf.smoothScrollTo(position, 0);
+        if (StreamUi.motionEnabled()) shelf.smoothScrollTo(position, 0);
+        else shelf.scrollTo(position, 0);
     }
 
     private int coverWidth() {
@@ -1334,7 +1403,7 @@ public final class UnifiedCatalogActivity extends Activity {
                     LinearLayout copy = caption(card);
                     TextView title = posterTitle(item.title);
                     copy.addView(title);
-                    copy.addView(singleLine(item.source, 9, StreamUi.WHITE, true));
+                    providerName(copy, item.source);
                     card.setContentDescription(item.title + " · " + item.source
                             + (item.progress() < 0 ? "" : " · " + item.progress() + "%"));
                     TextView episode = singleLine(item.episode, 9, StreamUi.DIM, false);

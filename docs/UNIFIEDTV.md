@@ -23,22 +23,17 @@ El panel izquierdo permite **Inicio**, **Películas**, **Series**, **Buscar**,
 - OK largo: ficha informativa completa, desplazable y sin reproducción automática.
 - Los controles DPAD y BACK mantienen foco y evitan acceder al dock clásico.
 
-## Insignias y puntuación
-Ajustes → Apariencia:
-1. **Logotipo con nombre** (wordmark local) predeterminado.
-2. **Icono de aplicación** obtenido del sistema Android para la app instalada.
-3. **No mostrar** overlay de plataforma.
+## Destacados y carátulas
+Con → desde el menú lateral vuelves al último póster o entras en el banner.
+En el banner, → pasa de **Ver ahora** a **Más información** y después al
+siguiente destacado. Tras el último vuelve al primero. Con ← retrocedes
+hasta el menú. Con ↓ bajas a la primera fila disponible.
 
-La insignia solo aparece cuando está identificado un destino de ficha verificable.
-La app incluye 23 marcas transparentes para futuras instalaciones:
-Netflix, Prime Video, Disney+, HBO Max, Atresplayer, Apple TV, SkyShowtime,
-Movistar+, Paramount+, Crunchyroll, Hulu, Peacock, Pluto TV, MUBI,
-NOW, Tubi, YouTube, Channel 4, Crave, RTL, Sky, Starz y Viaplay.
-Otros proveedores utilizan el logo TMDB si está disponible.
-
-Ajustes → Apariencia permite también **Mostrar puntuación TMDB (★)**,
-independiente del overlay. La puntuación no se inventa: se oculta si no hay
-votos o coincidencia inequívoca del título.
+El nombre de la plataforma aparece bajo el título, como en «Seguir viendo».
+En el catálogo indica la primera plataforma elegible según la prioridad del
+usuario. Si falta un enlace verificado, OK abre el selector. Puedes ocultar
+el nombre del catálogo en **Ajustes → Apariencia** sin cambiar la reproducción.
+La puntuación ★ se configura por separado y requiere votos reales.
 
 ## Seguir viendo y licencias
 Se solicitan permisos explícitos para leer Android TV `WatchNextPrograms` y

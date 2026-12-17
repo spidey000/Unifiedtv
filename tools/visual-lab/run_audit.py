@@ -50,6 +50,18 @@ async def main():
       await page.screenshot(path=str(SHOTS/(label+'.png')),full_page=False)
       await check(page,label)
     await load(page,'?page=home')
+    await page.locator('.nav-entry.active').focus()
+    for key, target in [('Right','.primary'), ('Right','.hero-button:not(.primary)'),
+                        ('Right','.primary'), ('Left','.hero-button:not(.primary)'),
+                        ('Down','.poster')]:
+      await page.keyboard.press('Arrow'+key)
+      assert await page.locator(target+':focus').count()==1, (key,target)
+      if key=='Right' and target=='.primary':
+        title=await page.locator('.hero-title').inner_text()
+        RECORD.append({'interaction':'Ver ahora','title':title})
+    assert RECORD[-1]['title']!=RECORD[-2]['title']
+    assert await page.locator('.hero-title').inner_text()==RECORD[-2]['title']
+    await page.screenshot(path=str(SHOTS/'21_foco_poster.png'))
     await page.get_by_role('button',name='Películas').first.click()
     RECORD.append({'interaction':'click Películas','result':await page.locator('.hero-title').first.inner_text()})
     await page.get_by_role('button',name='Ajustes').first.click()
