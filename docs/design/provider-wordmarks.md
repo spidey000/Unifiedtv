@@ -1,8 +1,8 @@
 # Biblioteca de logotipos (wordmarks)
 
-UnifiedTv incluye logotipos con nombre completo **aunque la app no esté instalada**.
-Los recursos se muestran offline y mantienen su relación de aspecto en tarjetas 16:9
-y superposiciones del catálogo. La selección de una fuente no depende del logotipo.
+UnifiedTV incluye marcas de servicios que se pueden mostrar sin conexión.
+En **Apps y fuentes** aparecen solo las aplicaciones instaladas. Las marcas
+mantienen su relación de aspecto dentro de las tarjetas 16:9.
 
 ## Fuentes y atribución
 - [Categoría Wikimedia Commons de logotipos SVG de streaming](https://commons.wikimedia.org/wiki/Category:SVG_logos_of_video_streaming_services).
@@ -20,9 +20,9 @@ Disponibles localmente (23): Netflix, Prime Video, Disney+, HBO Max, Apple TV,
 SkyShowtime, Movistar+, Atresplayer, Crunchyroll, Hulu, Paramount+, Peacock, Pluto TV,
 MUBI, NOW, Tubi, YouTube, Channel 4, Crave, RTL, Sky, Starz y Viaplay.
 
-La app ofrece tres modos independientes en Ajustes → Apariencia:
-`wordmark` (predeterminado), `app_icon` y `hidden`. El icono de la app se
-obtiene de Android `PackageManager`, nunca de una URL. Si no hay destino de
-reproducción verificado, se omite la insignia; tener un logo no equivale a tener
-disponibilidad del título. La puntuación ★ TMDB se controla de forma independiente.
-Los servicios no mapeados siguen con la insignia de TMDB y con el banner TV instalado.
+En los pósteres del catálogo y en «Seguir viendo», la plataforma aparece
+bajo el título. Puedes ocultar el nombre en el catálogo desde **Ajustes →
+Apariencia**. La puntuación ★ TMDB se controla por separado.
+
+El logotipo identifica una aplicación. Para abrir la ficha de un título,
+UnifiedTV comprueba la disponibilidad y el enlace de reproducción.

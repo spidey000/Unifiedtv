@@ -448,7 +448,10 @@ final class UnifiedCatalogApi {
 
     static Bitmap shelfArtwork(Context c, String path) { return artwork(c, path, "w300"); }
 
-    static Bitmap backdrop(Context c, String path) { return artwork(c, path, "w780"); }
+    static Bitmap backdrop(Context c, String path) {
+        int width = c.getResources().getDisplayMetrics().widthPixels;
+        return artwork(c, path, width > 1280 ? "w1280" : "w780");
+    }
 
     private static Bitmap artwork(Context c, String path, String size) {
         if (path == null || !path.startsWith("/") || path.contains("..")) return null;
@@ -496,7 +499,10 @@ final class UnifiedCatalogApi {
         BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
         int screenWidth = c.getResources().getDisplayMetrics().widthPixels;
-        int targetWidth = Math.max(320, Math.min(780, Math.round(screenWidth * .28f)));
+        // A landscape backdrop fills most of the hero, not the width of one poster.
+        int targetWidth = bounds.outWidth > bounds.outHeight
+                ? Math.min(1280, Math.round(screenWidth * .60f))
+                : Math.max(320, Math.min(780, Math.round(screenWidth * .28f)));
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = 1;
         while (bounds.outWidth / (options.inSampleSize * 2) >= targetWidth)

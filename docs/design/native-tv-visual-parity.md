@@ -9,12 +9,14 @@ demostración al dispositivo.
 
 | React de revisión | Android TV (producción) |
 | --- | --- |
-| `--bg / --panel / --rail` | `StreamUi.BLACK / PANEL / rail()` |
-| `.nav-entry.active` | `StreamUi.navigation()`: icono/texto acentuado, fondo transparente |
-| `.nav-entry:focus-visible` | `StreamUi.navigation()`: superficie gris contrastada |
-| `.hero-button.primary` | `StreamUi.heroPrimary()`: acción blanca con foco evidente |
+| `--bg / --panel / --rail` | `AmbientPalette`, `AmbientScreen` y `StreamUi.rail()` |
+| `.nav-entry.active` | `StreamUi.navigation()`: icono y fondo de selección con el acento |
+| `.nav-entry:focus-visible` | `StreamUi.navigation()`: borde blanco y superficie de foco |
+| `.hero-button.primary` | `StreamUi.heroPrimary()`: fondo blanco al enfocar la acción |
 | `.poster:focus-visible` | `bindTileFocus()`: escala de 1,025, insets y scroll fijo |
 | `.grid-six` | `UnifiedCatalogLayout.COLUMNS = 6` |
+| `.app-logo` | `AppBannerView` con marca centrada y reflejo curvo |
+| `.app-card:focus` | `StreamUi.zoom()`, borde y halo de `AmbientScreen` |
 | `.settings-content` | `UnifiedCatalogSettingsActivity` + scroll de foco |
 | `.main-viewport` | `UnifiedCatalogActivity` + `TvFocusViewport` |
 | Escape/teclas de navegación | `TvSpatialNavigation` y control DPAD nativo |

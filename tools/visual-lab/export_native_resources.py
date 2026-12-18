@@ -25,7 +25,9 @@ for name, resource in NAMES.items():
 brands = {}
 for label, resource in {'NETFLIX':'netflix','prime video':'prime','Disney+':'disney',
                          'HBO MAX':'hbomax','Apple TV+':'appletv','SkyShowtime':'skyshowtime',
-                         'ATRESplayer':'atresplayer','Movistar+':'movistar'}.items():
+                         'ATRESplayer':'atresplayer','Movistar+':'movistar',
+                         'YouTube':'youtube','Hulu':'hulu','Pluto TV':'plutotv',
+                         'Crunchyroll':'crunchyroll','MUBI':'mubi','Paramount+':'paramountplus'}.items():
     path = RES/'drawable-nodpi'/f'uic_provider_{resource}.png'
     if path.exists():
         brands[label] = 'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode()

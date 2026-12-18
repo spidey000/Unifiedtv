@@ -37,47 +37,102 @@ def cmd(*args, input_data=None):
                            stderr=subprocess.PIPE, timeout=45, input=input_data)
         if not r.returncode:
             return r.stdout
-        error = r.stderr.decode(errors='replace')
-        if attempt < 5 and any(reason in error.lower() for reason in
-                               ['device offline','no devices/emulators found','device not found']):
+        error = (r.stderr or r.stdout).decode(errors='replace').strip()
+        disconnected = re.search(r"device(?: '[^']+')? (?:offline|not found)|no devices/emulators found",
+                                 error, re.IGNORECASE)
+        if attempt < 5 and disconnected:
             time.sleep(1)
             continue
-        raise RuntimeError(error)
+        raise RuntimeError(error or f'adb {args[0]} exited with status {r.returncode}')
 
 def key(*keys):
     cmd('shell','input','keyevent',*keys)
     time.sleep(.4)
 
 def hierarchy():
-    cmd('shell','uiautomator','dump','/sdcard/unifiedtv-window.xml')
-    return cmd('exec-out','cat','/sdcard/unifiedtv-window.xml')
+    # A cold UHD emulator can still be handing off from the system launcher.
+    # Use a fresh path per attempt so an unsuccessful dump cannot reuse stale focus.
+    for attempt in range(4):
+        if attempt:
+            time.sleep(.75)
+        path = f'/data/local/tmp/unifiedtv-window-{time.monotonic_ns()}.xml'
+        result = cmd('shell', 'uiautomator', 'dump', path)
+        xml = cmd('exec-out', 'cat', path)
+        try:
+            nodes = list(ET.fromstring(xml).iter('node'))
+        except ET.ParseError as exc:
+            reason = f'{exc}: {result[:120]!r} {xml[:120]!r}'
+            continue
+        if any(node.get('package') == pkg for node in nodes):
+            return xml, nodes
+        reason = 'UnifiedTV window is not visible'
+    raise AssertionError('Cannot capture the active window: ' + reason)
 
 def await_text(label):
     for _ in range(5):
-        xml = hierarchy()
-        if any(x.get('text') == label and int(re.match(r'\[(\d+),', x.get('bounds', '[0,0]'))[1]) > expected_size[0]*.2 for x in ET.fromstring(xml).iter('node')):
+        _, nodes = hierarchy()
+        if any(x.get('text') == label and int(re.match(r'\[(\d+),', x.get('bounds', '[0,0]'))[1]) > expected_size[0]*.2 for x in nodes):
             return
         time.sleep(1)
     raise AssertionError('Expected screen heading: '+label)
 
 def capture(name):
     time.sleep(.5)
+    xml, nodes = hierarchy()
     png = cmd('exec-out','screencap','-p')
     actual = struct.unpack('>II',png[16:24])
     if actual != expected_size:
         raise AssertionError(f'{name}: expected {expected_size}, got PNG {actual}')
     (a.output/(name+'.png')).write_bytes(png)
-    xml = hierarchy()
     (a.output/(name+'.xml')).write_bytes(xml)
-    nodes = list(ET.fromstring(xml).iter('node'))
-    if not any(x.get('package') == pkg for x in nodes):
-        raise AssertionError(name+': UnifiedTV window is not visible')
     focus = [x.attrib for x in nodes if x.get('focused') == 'true']
     if not focus:
         raise AssertionError(name+': DPAD focus is not visible')
     records.append({'screen':name,'pixels':actual,'focused':focus})
     (a.output/'results.json').write_text(json.dumps(records,indent=2,ensure_ascii=False))
     print('Captured',name,actual,flush=True)
+    return nodes
+
+def check_ambient_theme():
+    """Check a real color change, activity recreation and grid navigation on the disposable TV."""
+    def open_screen(action):
+        cmd('shell', 'am', 'force-stop', pkg)
+        cmd('shell', 'am', 'start', '-W', '-n', component, '-a', 'com.gathin.tvhome.action.' + action)
+
+    def focused(nodes):
+        return next(node for node in nodes if node.get('focused') == 'true')
+
+    open_screen('LAUNCHER_SETTINGS')
+    await_text('Apariencia')
+    key(22, 22, 22, 23)  # Enter swatches, move to Verde, choose it.
+    await_text('#26BC91')
+    if focused(capture('accent_settings')).get('text') != 'Verde':
+        raise AssertionError('The selected swatch lost focus on recreation')
+
+    open_screen('APP_LIBRARY')
+    key(22)
+    nodes = capture('accent_apps')
+    apps = [node for node in nodes if node.get('class') == 'android.widget.FrameLayout'
+            and node.get('focusable') == 'true' and node.get('content-desc')]
+    if not apps or focused(nodes) != apps[0]:
+        raise AssertionError('RIGHT from Apps should enter the first installed application')
+    for app in apps[:6]:
+        left, top, right, bottom = map(int, re.findall(r'\d+', app.get('bounds')))
+        if abs((right-left) / (bottom-top) - 16/9) > .035:
+            raise AssertionError('Unexpected banner aspect or clipped focus: ' + app.get('bounds'))
+    # Follow a column to the bottom, including short last rows, and reverse the move.
+    index = min(1, len(apps)-1)
+    if index:
+        key(22)
+    while (index // 6 + 1) * 6 < len(apps):
+        index = min(index + 6, len(apps)-1)
+        key(20)
+    key(20)
+    if focused(capture('accent_sources')).get('text') != 'Gestionar fuentes de streaming':
+        raise AssertionError('DOWN from the final row should reach source management')
+    key(19)
+    if focused(capture('accent_return')).get('content-desc') != apps[index].get('content-desc'):
+        raise AssertionError('UP from source management should restore the same app')
 
 def check_catalog_navigation():
     """Exercise the debug APK on a disposable AVD using local catalog responses."""
@@ -105,7 +160,7 @@ def check_catalog_navigation():
              b'<boolean name="continue_home" value="false" />'
              b'<string name="tmdb_v3_api_key">offline-fixture</string></map>')
     cmd('shell', f"run-as {pkg} sh -c 'cat > shared_prefs/unifiedtv_catalog.xml'", input_data=prefs)
-    cmd('shell', 'am', 'start', '-n', component)
+    cmd('shell', 'am', 'start', '-W', '-n', component)
     time.sleep(2)
     for name, direction, expected in [
             ('watch', 22, 'Ver ahora · Prueba 1'), ('info', 22, 'Más información · Prueba 1'),
@@ -118,6 +173,19 @@ def check_catalog_navigation():
         if not any(node.get('content-desc') == expected or node.get('text') == expected
                    for node in focused):
             raise AssertionError(f'{name}: expected {expected}, got {focused}')
+
+def display_ready(size, density):
+    # Android 16 may reconnect ADB just after sys.boot_completed. Wait for the
+    # window manager and the package manager before installing or sending input.
+    if cmd('shell', 'getprop', 'sys.boot_completed').strip() != b'1':
+        return False
+    for setting, wanted in [('size', size), ('density', str(density))]:
+        current = cmd('shell', 'wm', setting).decode().strip()
+        # wm lists the active override after the physical value, if one exists.
+        if not current.endswith(': ' + wanted):
+            cmd('shell', 'wm', setting, wanted)
+            return False
+    return cmd('shell', 'pm', 'path', 'android').startswith(b'package:')
 
 def configure(width,height,density):
     values = dict(line.split('=',1) for line in config.read_text().splitlines() if '=' in line)
@@ -147,22 +215,25 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
     with (a.output/('emulator-'+size+'.log')).open('w') as log:
         emu = subprocess.Popen(args,env=env,stdout=log,stderr=subprocess.STDOUT)
         try:
-            for attempt in range(150):
+            deadline = time.monotonic() + 300
+            ready = False
+            while time.monotonic() < deadline:
                 if emu.poll() is not None:
                     raise RuntimeError('Emulator exited; inspect emulator-'+size+'.log')
                 try:
-                    if cmd('shell','getprop','sys.boot_completed').strip() == b'1':
-                        break
-                except (RuntimeError,subprocess.TimeoutExpired):
-                    pass
-                if attempt % 15 == 0:
-                    print('Waiting for Android TV boot:',size,flush=True)
+                    # Require two good probes across the brief post-boot restart.
+                    if display_ready(size, density):
+                        if ready:
+                            break
+                        ready = True
+                    else:
+                        ready = False
+                except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                    ready = False
+                    print('Waiting for Android TV services:', str(exc)[:160], flush=True)
                 time.sleep(2)
             else:
                 raise TimeoutError('Android TV did not boot within five minutes')
-            cmd('shell','wm','size',size)
-            cmd('shell','wm','density',str(density))
-            time.sleep(1)
             print(cmd('shell','wm','size').decode(),flush=True)
             cmd('install','-r',str(a.apk.resolve()))
             cmd('shell','am','force-stop',pkg)
@@ -174,7 +245,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                 input_data=prefs)
             for page in ['HOME','MOVIES','SERIES','WATCH','SEARCH','APPS','LIVE']:
                 cmd('shell','am','force-stop',pkg)
-                cmd('shell','am','start','-n',component)
+                cmd('shell','am','start','-W','-n',component)
                 time.sleep(1)
                 index = ['HOME','MOVIES','SERIES','SEARCH','WATCH','APPS','LIVE'].index(page)
                 if index:
@@ -182,11 +253,16 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                 capture(size+'_'+page.lower())
                 key(22)
                 capture(size+'_'+page.lower()+'_focus')
+                if page == 'HOME' and width == 1920:
+                    if records[-1]['focused'][0].get('text') != 'Configurar TMDB':
+                        raise AssertionError('RIGHT should enter the setup action before linking TMDB')
+                    key(23)
+                    await_text('Catálogo')
                 key(4)
             if width == 1920:
                 # A fresh bridge instance must receive the explicit settings action.
                 cmd('shell','am','force-stop',pkg)
-                cmd('shell','am','start','-n',component,'-a','com.gathin.tvhome.action.LAUNCHER_SETTINGS')
+                cmd('shell','am','start','-W','-n',component,'-a','com.gathin.tvhome.action.LAUNCHER_SETTINGS')
                 headings = ['Apariencia','Catálogo','Plataformas','Seguir viendo',
                             'Actualizaciones','Permisos y funcionamiento','Recuperación','Información']
                 sections = ['appearance','catalog','platforms','watch','updates','permissions','recovery','about']
@@ -195,6 +271,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                         key(20,23)
                     await_text(heading)
                     capture(size+'_settings_'+section)
+                check_ambient_theme()
                 check_catalog_navigation()
         finally:
             try:

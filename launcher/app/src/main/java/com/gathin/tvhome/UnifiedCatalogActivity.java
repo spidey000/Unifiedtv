@@ -59,6 +59,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private TvSpatialNavigation spatial;
     private ViewTreeObserver.OnGlobalFocusChangeListener railFocus;
     private ValueAnimator railAnimation;
+    private GradientDrawable railShade;
     private ScrollView scroll;
     private LinearLayout pageBody;
     private Page page = Page.HOME;
@@ -72,7 +73,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private int returnScrollY;
     private LinearLayout rail;
     private View pendingEntry, lastPoster;
-    private boolean loadingHero;
+    private boolean loadingHero, loadingApps;
     private int loadingShelves;
     private TextView reload;
     private Spotlight spotlightState;
@@ -139,9 +140,10 @@ public final class UnifiedCatalogActivity extends Activity {
             pendingEntry = null;
             if (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER)
                 pendingFocusKey = null;
-            if (reload != null && key == KeyEvent.KEYCODE_DPAD_RIGHT
+            if ((loadingApps || reload != null) && key == KeyEvent.KEYCODE_DPAD_RIGHT
                     && TvSpatialNavigation.inside(rail, focused)) {
-                enterCatalog(focused);
+                if (loadingApps) pendingEntry = focused;
+                else enterCatalog(focused);
                 return true;
             }
             if (spotlightState != null && spotlightState.handle(focused, key)) return true;
@@ -252,11 +254,10 @@ public final class UnifiedCatalogActivity extends Activity {
         clearRailListener();
         routes.clear();
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(StreamUi.BLACK);
         root.setPadding(dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP),
                 dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP));
         rail = StreamUi.column(this);
-        rail.setBackgroundColor(0xF516161C);
+        rail.setBackground(StreamUi.rail(this));
         rail.setPadding(dp(7), dp(10), dp(7), dp(10));
         TextView mark = text(getString(R.string.unifiedtv_name), 17, StreamUi.WHITE, true);
         StreamUi.icon(mark, R.drawable.uic_play);
@@ -278,6 +279,11 @@ public final class UnifiedCatalogActivity extends Activity {
         styleRailControl(settings);
         rail.addView(settings, new LinearLayout.LayoutParams(-1, dp(33)));
         viewport = new FrameLayout(this);
+        int base = StreamUi.palette(this).backdrop;
+        railShade = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{base, AmbientPalette.alpha(base, 241), AmbientPalette.alpha(base, 150),
+                        AmbientPalette.alpha(base, 60), AmbientPalette.alpha(base, 12),
+                        AmbientPalette.alpha(base, 0)});
         viewport.setClipChildren(false);
         viewport.setClipToPadding(false);
         FrameLayout.LayoutParams body = new FrameLayout.LayoutParams(-1, -1);
@@ -288,7 +294,7 @@ public final class UnifiedCatalogActivity extends Activity {
         labels.add(mark);
         labels.add(settings);
         for (TextView label : labels) label.setText("");
-        setContentView(root);
+        setContentView(AmbientScreen.wrap(root));
         spatial = new TvSpatialNavigation(rail, viewport);
         spatial.setPreferredRail(routes.get(page));
         railFocus = (previous, current) -> {
@@ -348,8 +354,13 @@ public final class UnifiedCatalogActivity extends Activity {
         if (size.width != width) {
             size.width = width;
             rail.setLayoutParams(size);
+            // Fade the covered edge with the menu. Keep posters fixed and avoid a
+            // full-screen transparent draw while browsing the content.
+            int collapsed = dp(RAIL_COLLAPSED);
+            int travel = dp(railWidth()) - collapsed;
+            railShade.setAlpha(Math.round(255f * (width - collapsed) / travel));
+            viewport.setForeground(width == collapsed ? null : railShade);
         }
-
     }
 
     private void clearRailListener() {
@@ -397,6 +408,7 @@ public final class UnifiedCatalogActivity extends Activity {
 
     private void show(Page destination, boolean refresh) {
         page = destination;
+        loadingApps = destination == Page.APPS;
         pendingEntry = null;
         lastPoster = null;
         spotlightState = null;
@@ -414,6 +426,8 @@ public final class UnifiedCatalogActivity extends Activity {
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(14));
         scroll.setClipToPadding(false);
         scroll.setClipChildren(false);
         pageBody = StreamUi.column(this);
@@ -432,6 +446,8 @@ public final class UnifiedCatalogActivity extends Activity {
             case SEARCH: searchPage(stamp); break;
             case APPS: apps(stamp); break;
         }
+        // Setup can be restored now. Remote shelves and installed apps restore after loading.
+        if (!loadingApps) restoreContentFocus();
     }
 
     @Override protected void onPause() {
@@ -445,9 +461,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private void home(int stamp, boolean refresh) {
         boolean connected = hasKey();
         String kind = page == Page.SERIES ? "tv" : "movie";
-        FrameLayout spotlight = hero("DESTACADO", connected ? "Descubrir" : "Tu cine empieza aquí",
-                connected ? "" : "Conecta TMDB para descubrir películas y series.");
-        if (!connected) connect();
+        FrameLayout spotlight = hero(connected);
         if (page == Page.HOME && UnifiedCatalogPrefs.continueEnabled(this)
                 && UnifiedCatalogPrefs.continueOnHome(this)) watch(stamp);
         if (connected) {
@@ -471,15 +485,25 @@ public final class UnifiedCatalogActivity extends Activity {
 
     private boolean hasKey() { return !UnifiedCatalogPrefs.apiKey(this).isEmpty(); }
 
-    private void connect() {
-        link("Configurar TMDB", v -> startActivity(new Intent(this, UnifiedCatalogSettingsActivity.class)));
+    private void openSettingsSection(int section) {
+        startActivity(new Intent(this, UnifiedCatalogSettingsActivity.class)
+                .putExtra(UnifiedCatalogSettingsActivity.EXTRA_SECTION, section));
+    }
+
+    private TextView connect() {
+        TextView setup = StreamUi.control(this, "Configurar TMDB", R.drawable.uic_arrow_right, true,
+                v -> openSettingsSection(UnifiedCatalogSettingsActivity.CATALOG_SECTION));
+        setup.setTag("connect:tmdb");
+        leftToRail(setup);
+        StreamUi.heroPrimary(setup);
+        return setup;
     }
 
     private void title(String heading, String subtitle) {
         LinearLayout box = StreamUi.column(this);
         box.setPadding(dp(24), dp(20), dp(24), dp(12));
         box.addView(text(subtitle, 14, StreamUi.DIM, false));
-        box.addView(text(heading, 37, StreamUi.WHITE, true));
+        box.addView(StreamUi.heading(this, heading));
         pageBody.addView(box);
     }
 
@@ -509,29 +533,47 @@ public final class UnifiedCatalogActivity extends Activity {
             route.setNextFocusRightId(view.getId());
     }
 
-    private FrameLayout hero(String badge, String heading, String caption) {
+    private FrameLayout hero(boolean connected) {
+        final int gap = 12;
+        int height = UnifiedCatalogLayout.heroHeightDp(
+                getResources().getConfiguration().screenHeightDp - 2 * StreamUi.SAFE_VERTICAL_DP,
+                getResources().getConfiguration().fontScale);
+        int width = getResources().getConfiguration().screenWidthDp
+                - 2 * StreamUi.SAFE_HORIZONTAL_DP - RAIL_COLLAPSED - gap;
+        int artWidth = dp(UnifiedCatalogLayout.heroArtWidthDp(width, height));
         FrameLayout panel = new FrameLayout(this);
-        panel.setBackground(StreamUi.rail(this));
+        AmbientPalette colors = StreamUi.palette(this);
+        panel.setBackground(StreamUi.shape(this, colors.panel, 12, Color.TRANSPARENT));
+        panel.setClipToOutline(true);
         ImageView backdrop = new ImageView(this);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        panel.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        // This soft wash remains visible when there is no artwork or the API is offline.
+        backdrop.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
+                new int[]{colors.panel, AmbientPalette.mix(colors.panel, colors.ambient, .22f),
+                        AmbientPalette.mix(colors.panel, colors.secondary, .26f)}));
+        panel.addView(backdrop, new FrameLayout.LayoutParams(artWidth, -1, Gravity.END));
         View shade = new View(this);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xF50B0B0F, 0x910B0B0F, 0x020B0B0F}));
-        panel.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+                new int[]{colors.panel, AmbientPalette.alpha(colors.panel, 104),
+                        AmbientPalette.alpha(colors.panel, 0), AmbientPalette.alpha(colors.panel, 0)}));
+        panel.addView(shade, new FrameLayout.LayoutParams(artWidth, -1, Gravity.END));
         View fade = new View(this);
         fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{StreamUi.BLACK, Color.TRANSPARENT}));
-        panel.addView(fade, new FrameLayout.LayoutParams(-1, dp(52), Gravity.BOTTOM));
+                new int[]{AmbientPalette.alpha(colors.backdrop, 225),
+                        AmbientPalette.alpha(colors.backdrop, 0)}));
+        panel.addView(fade, new FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM));
+        if (!connected && width >= 650) welcomeArt(panel, colors, artWidth, dp(height));
         LinearLayout copy = StreamUi.column(this);
-        copy.setPadding(dp(CONTENT_START), dp(12), dp(24), dp(14));
+        copy.setClipChildren(false);
+        copy.setClipToPadding(false);
+        copy.setPadding(dp(15), dp(12), dp(24), dp(14));
         copy.setGravity(Gravity.BOTTOM);
         panel.addView(copy, new FrameLayout.LayoutParams(-1, -1));
-        TextView kicker = text(badge, 9, StreamUi.readableAccent(this), true);
+        TextView kicker = text(connected ? "DESTACADO" : "UNIFIEDTV", 9, colors.text, true);
         kicker.setLetterSpacing(.23f);
         copy.addView(kicker);
-        TextView headline = text(heading, 28, StreamUi.WHITE, true);
+        TextView headline = text(connected ? "Descubrir" : "Tu cine empieza aquí", 28, StreamUi.WHITE, true);
         headline.setAllCaps(false);
         headline.setLetterSpacing(-.02f);
         headline.setIncludeFontPadding(false);
@@ -551,18 +593,53 @@ public final class UnifiedCatalogActivity extends Activity {
         LinearLayout.LayoutParams metaSize = new LinearLayout.LayoutParams(-2, -2);
         metaSize.topMargin = dp(5);
         metaSize.bottomMargin = dp(3);
-        copy.addView(facts, metaSize);
-        TextView description = text(caption, 11, StreamUi.DIM, false);
+        if (connected) copy.addView(facts, metaSize);
+        TextView description = text(connected ? "" : "Conecta TMDB para descubrir películas y series.",
+                connected ? 11 : 13, StreamUi.DIM, false);
         description.setMaxWidth(dp(318));
         description.setMaxLines(2);
         description.setEllipsize(TextUtils.TruncateAt.END);
+        if (!connected) description.setPadding(0, dp(6), 0, dp(13));
         copy.addView(description, new LinearLayout.LayoutParams(-2, -2));
-        panel.setTag(new Spotlight(backdrop, copy, headline, score, meta, description));
-        int height = UnifiedCatalogLayout.heroHeightDp(
-                getResources().getConfiguration().screenHeightDp - 2 * StreamUi.SAFE_VERTICAL_DP,
-                getResources().getConfiguration().fontScale);
-        pageBody.addView(panel, new LinearLayout.LayoutParams(-1, dp(height)));
+        if (connected) {
+            panel.setTag(new Spotlight(backdrop, copy, headline, score, meta, description));
+        } else {
+            TextView setup = connect();
+            styleHeroAction(setup);
+            copy.addView(setup, new LinearLayout.LayoutParams(-2, dp(36)));
+        }
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(height));
+        size.setMarginStart(dp(gap));
+        pageBody.addView(panel, size);
         return panel;
+    }
+
+    /** Decorative poster silhouettes for first launch, with no remote images or fake titles. */
+    private void welcomeArt(FrameLayout panel, AmbientPalette colors, int artWidth, int height) {
+        int w = Math.min(artWidth / 6, height * 3 / 8);
+        FrameLayout covers = new FrameLayout(this);
+        covers.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        for (int side : new int[]{-1, 1, 0}) {
+            ImageView cover = new ImageView(this);
+            int from = side == 0 ? colors.glow : side < 0 ? colors.ambient : colors.secondary;
+            int to = side == 0 ? colors.secondary : colors.panel;
+            GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{AmbientPalette.mix(colors.panel, from, .55f),
+                            AmbientPalette.mix(colors.panel, to, .65f)});
+            glass.setCornerRadius(dp(10));
+            glass.setStroke(dp(1), side == 0 ? 0x99FFFFFF : 0x44FFFFFF);
+            cover.setBackground(glass);
+            cover.setTranslationX(side * .72f * w);
+            cover.setTranslationY(side == 0 ? 0 : .1f * w);
+            cover.setRotation(side * 12f);
+            if (side == 0) {
+                cover.setImageResource(R.drawable.uic_play);
+                cover.setColorFilter(StreamUi.WHITE);
+                cover.setPadding(w / 4, 0, w / 4, 0);
+            }
+            covers.addView(cover, new FrameLayout.LayoutParams(w, w * 3 / 2, Gravity.CENTER));
+        }
+        panel.addView(covers, new FrameLayout.LayoutParams(artWidth * 3 / 4, -1, Gravity.END));
     }
 
     private final class Spotlight {
@@ -617,6 +694,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private void bindHero(FrameLayout panel, List<UnifiedCatalogApi.Media> result, int stamp) {
         Spotlight hero = (Spotlight) panel.getTag();
         LinearLayout actions = new LinearLayout(this);
+        actions.setClipChildren(false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.topMargin = dp(6);
         hero.copy.addView(actions, lp);
@@ -695,7 +773,7 @@ public final class UnifiedCatalogActivity extends Activity {
             android.graphics.drawable.StateListDrawable fill = new android.graphics.drawable.StateListDrawable();
             fill.addState(new int[]{android.R.attr.state_selected},
                     StreamUi.shape(this, StreamUi.visibleAccent(this), 3, Color.TRANSPARENT));
-            fill.addState(new int[]{}, StreamUi.shape(this, 0xFFA3A3AD, 3, Color.TRANSPARENT));
+            fill.addState(new int[]{}, StreamUi.shape(this, StreamUi.DIM, 3, Color.TRANSPARENT));
             light.setBackground(fill);
             dot.addView(light, new FrameLayout.LayoutParams(dp(5), dp(5), Gravity.CENTER));
             dot.setOnClickListener(v -> {
@@ -739,11 +817,6 @@ public final class UnifiedCatalogActivity extends Activity {
     private String kindAndYear(UnifiedCatalogApi.Media media) {
         return ("tv".equals(media.type) ? "Serie" : "Película")
                 + (media.year.isEmpty() ? "" : "  ·  " + media.year);
-    }
-
-    private String metadata(UnifiedCatalogApi.Media media) {
-        return kindAndYear(media) + (UnifiedCatalogPrefs.showRatings(this) && media.hasRating()
-                ? "  ·  ★ " + media.ratingText() : "");
     }
 
     private LinearLayout row(String label) {
@@ -941,17 +1014,7 @@ public final class UnifiedCatalogActivity extends Activity {
                     cards.add(card);
                     loaders.add(load);
                     card.setOnFocusChangeListener((view, focused) -> {
-                        view.animate().cancel();
-                        if (StreamUi.motionEnabled()) {
-                            view.animate().scaleX(focused ? 1.025f : 1f)
-                                    .scaleY(focused ? 1.025f : 1f)
-                                    .translationZ(focused ? dp(3) : 0)
-                                    .setDuration(StreamUi.FOCUS_ANIM_MS).start();
-                        } else {
-                            view.setScaleX(focused ? 1.025f : 1f);
-                            view.setScaleY(focused ? 1.025f : 1f);
-                            view.setTranslationZ(focused ? dp(3) : 0);
-                        }
+                        StreamUi.zoom(view, focused, 1.025f, dp(3));
                         if (focused) {
                             load.run();
                         }
@@ -1025,10 +1088,9 @@ public final class UnifiedCatalogActivity extends Activity {
         card.setId(View.generateViewId());
         card.setFocusable(true);
         card.setOnClickListener(v -> click.run());
-        card.setBackground(StreamUi.panel(this));
+        card.setBackground(StreamUi.shape(this, StreamUi.palette(this).panel, 10, Color.TRANSPARENT));
         card.setClipToOutline(true);
-        card.setForeground(StreamUi.state(this, Color.TRANSPARENT, Color.TRANSPARENT,
-                Color.TRANSPARENT, StreamUi.WHITE));
+        card.setForeground(StreamUi.cardFrame(this));
         return card;
     }
 
@@ -1090,7 +1152,8 @@ public final class UnifiedCatalogActivity extends Activity {
     private LinearLayout caption(FrameLayout card) {
         LinearLayout copy = StreamUi.column(this);
         copy.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x000B0B0F, 0xBD09090B, 0xF2121217}));
+                new int[]{Color.TRANSPARENT, AmbientPalette.alpha(StreamUi.palette(this).backdrop, 185),
+                        AmbientPalette.alpha(StreamUi.palette(this).panel, 248)}));
         copy.setPadding(dp(7), dp(12), dp(7), dp(7));
         card.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         return copy;
@@ -1106,7 +1169,8 @@ public final class UnifiedCatalogActivity extends Activity {
     private TextView ratingBadge(String label) {
         TextView badge = text(label, 8, StreamUi.RATING, true);
         badge.setPadding(dp(5), dp(2), dp(5), dp(2));
-        badge.setBackground(StreamUi.shape(this, 0xEE121217, 5, Color.TRANSPARENT));
+        int shade = AmbientPalette.alpha(StreamUi.palette(this).panel, 237);
+        badge.setBackground(StreamUi.shape(this, shade, 5, Color.TRANSPARENT));
         return badge;
     }
 
@@ -1170,17 +1234,7 @@ public final class UnifiedCatalogActivity extends Activity {
             } else {
                 focusedInfo.setVisibility(View.GONE);
             }
-            card.animate().cancel();
-            if (StreamUi.motionEnabled()) {
-                card.animate().scaleX(focused ? 1.025f : 1f)
-                        .scaleY(focused ? 1.025f : 1f)
-                        .translationZ(focused ? dp(3) : 0)
-                        .setDuration(StreamUi.FOCUS_ANIM_MS).start();
-            } else {
-                card.setScaleX(focused ? 1.025f : 1f);
-                card.setScaleY(focused ? 1.025f : 1f);
-                card.setTranslationZ(focused ? dp(3) : 0);
-            }
+            StreamUi.zoom(card, focused, 1.025f, dp(3));
             if (!focused) return;
             view.post(() -> { if (view.isFocused()) pinCarouselFocus(view); });
             for (int i = Math.max(0, index - 1); i < Math.min(index + 4, loads.size()); i++)
@@ -1219,35 +1273,30 @@ public final class UnifiedCatalogActivity extends Activity {
     }
 
     private void connectGridFocus(List<FrameLayout> cards, List<Runnable> loads) {
-        connectGridFocus(cards, loads, 1.015f);
+        connectGridFocus(cards, loads, 1.015f, null);
     }
 
     /** Distinct focus scale for the 16:9 app launcher; poster focus stays unchanged. */
     private void connectGridFocus(List<FrameLayout> cards, List<Runnable> loads,
-                                  float focusScale) {
+                                  float focusScale, View footer) {
         for (int i = 0; i < cards.size(); i++) {
             FrameLayout card = cards.get(i);
             int column = UnifiedCatalogLayout.column(i);
             if (column > 0) card.setNextFocusLeftId(cards.get(i - 1).getId());
             if (column < UnifiedCatalogLayout.COLUMNS - 1 && i + 1 < cards.size())
                 card.setNextFocusRightId(cards.get(i + 1).getId());
+            else card.setNextFocusRightId(card.getId());
             if (i >= UnifiedCatalogLayout.COLUMNS)
                 card.setNextFocusUpId(cards.get(i - UnifiedCatalogLayout.COLUMNS).getId());
             int below = UnifiedCatalogLayout.below(i, cards.size());
             if (below >= 0) card.setNextFocusDownId(cards.get(below).getId());
+            else if (footer != null) card.setNextFocusDownId(footer.getId());
             final int index = i;
             card.setOnFocusChangeListener((view, focused) -> {
-                view.animate().cancel();
-                if (StreamUi.motionEnabled()) {
-                    view.animate().scaleX(focused ? focusScale : 1f).scaleY(focused ? focusScale : 1f)
-                            .translationZ(focused ? dp(3) : 0)
-                            .setDuration(StreamUi.FOCUS_ANIM_MS).start();
-                } else {
-                    view.setScaleX(1f);
-                    view.setScaleY(1f);
-                    view.setTranslationZ(focused ? dp(3) : 0);
-                }
+                StreamUi.zoom(view, focused, focusScale, dp(3));
                 if (focused) {
+                    // UP on the full-width action returns to the same column we came from.
+                    if (below < 0 && footer != null) footer.setNextFocusUpId(card.getId());
                     loads.get(index).run();
                     int end = Math.min(loads.size(), index + UnifiedCatalogLayout.COLUMNS + 1);
                     for (int next = index + 1; next < end; next++) loads.get(next).run();
@@ -1267,7 +1316,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private ImageView poster(LinearLayout parent, int height) {
         ImageView poster = new ImageView(this);
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        poster.setBackground(StreamUi.shape(this, 0xFF302C34, 4, Color.TRANSPARENT));
+        poster.setBackground(StreamUi.shape(this, StreamUi.palette(this).button, 4, Color.TRANSPARENT));
         poster.setClipToOutline(true);
         poster.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         parent.addView(poster, new LinearLayout.LayoutParams(-1, dp(height)));
@@ -1350,7 +1399,8 @@ public final class UnifiedCatalogActivity extends Activity {
 
     private void watch(int stamp) {
         if (!UnifiedCatalogPrefs.continueEnabled(this)) {
-            link("Activar Seguir viendo en Ajustes", v -> startActivity(new Intent(this, UnifiedCatalogSettingsActivity.class)));
+            link("Activar Seguir viendo en Ajustes",
+                    v -> openSettingsSection(UnifiedCatalogSettingsActivity.WATCH_SECTION));
             return;
         }
         boolean fullGrid = page == Page.WATCH;
@@ -1412,7 +1462,8 @@ public final class UnifiedCatalogActivity extends Activity {
                         progress.setMax(100);
                         progress.setProgress(item.progress());
                         progress.setProgressTintList(ColorStateList.valueOf(StreamUi.visibleAccent(this)));
-                        progress.setProgressBackgroundTintList(ColorStateList.valueOf(StreamUi.BORDER));
+                        progress.setProgressBackgroundTintList(
+                                ColorStateList.valueOf(StreamUi.palette(this).button));
                         LinearLayout meter = new LinearLayout(this);
                         meter.setGravity(Gravity.CENTER_VERTICAL);
                         if (!item.episode.isEmpty()) {
@@ -1452,7 +1503,12 @@ public final class UnifiedCatalogActivity extends Activity {
 
     private void searchPage(int stamp) {
         title("Buscar", "Películas y series");
-        if (!hasKey()) { connect(); return; }
+        if (!hasKey()) {
+            LinearLayout.LayoutParams setup = new LinearLayout.LayoutParams(-2, -2);
+            setup.setMargins(dp(24), dp(6), dp(24), dp(8));
+            pageBody.addView(connect(), setup);
+            return;
+        }
         LinearLayout form = new LinearLayout(this);
         form.setGravity(Gravity.CENTER_VERTICAL);
         form.setPadding(dp(24), 0, dp(24), dp(8));
@@ -1502,28 +1558,29 @@ public final class UnifiedCatalogActivity extends Activity {
     }
 
     /**
-     * App library is a six-column vertically scrolling grid of official TV
-     * 16:9 banners. Square-only apps keep their icon centered inside the banner.
+     * App library is a six-column grid of 16:9 banners with fitted logos.
      * The shared ScrollView owns scrolling; there is no horizontal carousel.
      */
     private void apps(int stamp) {
-        title("Apps y fuentes", "Aplicaciones disponibles en este dispositivo");
+        TextView heading = StreamUi.heading(this, "Apps y fuentes");
+        heading.setPadding(dp(CONTENT_START), dp(43), dp(CONTENT_END), dp(20));
+        pageBody.addView(heading);
+        final int gridEnd = 4;
         int bannerWidth = UnifiedCatalogLayout.appBannerWidthDp(
                 getResources().getConfiguration().screenWidthDp - 2 * StreamUi.SAFE_HORIZONTAL_DP,
-                RAIL_COLLAPSED, CONTENT_START, CONTENT_END);
+                RAIL_COLLAPSED, CONTENT_START, gridEnd);
         int bannerHeight = UnifiedCatalogLayout.appBannerHeightDp(bannerWidth);
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(UnifiedCatalogLayout.COLUMNS);
         grid.setOrientation(GridLayout.HORIZONTAL);
-        grid.setPadding(dp(CONTENT_START), dp(7), dp(CONTENT_END), dp(23));
+        grid.setPadding(dp(CONTENT_START), dp(7), dp(gridEnd), dp(13));
         grid.setClipChildren(false);
         grid.setClipToPadding(false);
         pageBody.addView(grid, new LinearLayout.LayoutParams(-1, -2));
         // Configuration actions follow the content rather than consuming the first row.
-        link("Gestionar fuentes de streaming", R.drawable.ic_settings,
-                v -> startActivity(new Intent(this, UnifiedCatalogSettingsActivity.class)
-                        .putExtra(UnifiedCatalogSettingsActivity.EXTRA_SECTION,
-                                UnifiedCatalogSettingsActivity.PLATFORMS_SECTION)));
+        TextView manage = link("Gestionar fuentes de streaming", R.drawable.ic_settings,
+                v -> openSettingsSection(UnifiedCatalogSettingsActivity.PLATFORMS_SECTION));
+        manage.setTag("apps:sources");
 
         PackageManager manager = getPackageManager();
         data.execute(() -> {
@@ -1538,17 +1595,20 @@ public final class UnifiedCatalogActivity extends Activity {
             }
             List<ResolveInfo> sorted = new ArrayList<>(installed.values());
             sorted.sort(new ResolveInfo.DisplayNameComparator(manager));
+            List<String> labels = new ArrayList<>(sorted.size());
+            for (ResolveInfo app : sorted) labels.add(app.loadLabel(manager).toString());
             runOnUiThread(() -> {
                 if (!live(stamp)) return;
                 if (sorted.isEmpty()) {
                     note(pageBody, "No se encontraron aplicaciones disponibles.");
+                    finishAppLoad(manage);
                     return;
                 }
                 List<FrameLayout> cards = new ArrayList<>();
                 List<Runnable> loads = new ArrayList<>();
                 for (int i = 0; i < sorted.size(); i++) {
                     ResolveInfo app = sorted.get(i);
-                    String appName = app.loadLabel(manager).toString();
+                    String appName = labels.get(i);
                     String packageName = app.activityInfo.packageName;
                     FrameLayout card = mediaCard(() -> {
                         try {
@@ -1563,6 +1623,7 @@ public final class UnifiedCatalogActivity extends Activity {
                         }
                     });
                     card.setContentDescription(appName);
+                    card.setTag("app:" + packageName);
                     int column = UnifiedCatalogLayout.column(i);
                     GridLayout.LayoutParams tile = new GridLayout.LayoutParams(
                             GridLayout.spec(UnifiedCatalogLayout.row(i)), GridLayout.spec(column));
@@ -1570,64 +1631,63 @@ public final class UnifiedCatalogActivity extends Activity {
                     tile.height = dp(bannerHeight);
                     tile.setMargins(dp(UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP),
                             dp(UnifiedCatalogLayout.APP_FOCUS_INSET_TOP_DP),
-                            dp(UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP
-                                    + UnifiedCatalogLayout.APP_CELL_GAP_DP),
+                            dp(UnifiedCatalogLayout.APP_FOCUS_INSET_X_DP),
                             dp(UnifiedCatalogLayout.APP_FOCUS_INSET_BOTTOM_DP));
                     grid.addView(card, tile);
                     if (column == 0) leftToRail(card);
 
-                    int captionHeight = Math.min(34, Math.max(12, bannerHeight * 2 / 5));
-                    ImageView artwork = tileArt(card);
-                    artwork.setBackground(StreamUi.appBannerBackground(this, packageName));
-                    TextView label = singleLine(appName, bannerHeight < 38 ? 8 : 10,
+                    int mark = UnifiedProviderWordmarks.forPackage(packageName);
+                    TextView label = singleLine(appName, bannerHeight < 38 ? 8 : 11,
                             StreamUi.WHITE, true);
                     label.setGravity(Gravity.BOTTOM | Gravity.START);
-                    int inset = Math.min(9, bannerWidth / 10);
-                    label.setPadding(dp(inset), 0, dp(inset), dp(bannerHeight < 38 ? 2 : 5));
+                    int inset = dp(Math.min(11, bannerWidth / 10));
+                    label.setPadding(inset, 0, inset, dp(bannerHeight < 38 ? 2 : 7));
                     label.setIncludeFontPadding(false);
-                    label.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[]{Color.TRANSPARENT, 0xC40B0B11, 0xF20B0B11}));
                     label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    card.addView(label, new FrameLayout.LayoutParams(-1, dp(captionHeight),
-                            Gravity.BOTTOM));
+                    AppBannerView artwork = AppBannerView.create(this, packageName, mark);
+                    int side = dp(bannerWidth / 6);
+                    int bottom = Math.max(dp(bannerHeight / 3),
+                            label.getLineHeight() + label.getPaddingBottom() + dp(2));
+                    artwork.setPadding(side, dp(bannerHeight / 7), side, bottom);
+                    card.addView(artwork, new FrameLayout.LayoutParams(-1, -1));
+                    card.addView(label, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
                     cards.add(card);
-                    loads.add(once(() -> loadAppBanner(stamp, manager, app, artwork,
-                            bannerWidth, bannerHeight, captionHeight)));
+                    loads.add(once(() -> loadAppBanner(stamp, manager, app, artwork, mark,
+                            dp(bannerHeight / 2))));
                 }
                 // LEFT/RIGHT stay within each row; DOWN scrolls to the next six apps.
-                connectGridFocus(cards, loads, 1.045f);
-                routes.get(page).setNextFocusRightId(cards.get(0).getId());
+                connectGridFocus(cards, loads, UnifiedCatalogLayout.appFocusScale(bannerWidth), manage);
+                finishAppLoad(cards.get(0));
                 loadGridOnScroll(grid, loads,
                         UnifiedCatalogLayout.appRowStrideDp(bannerWidth));
             });
         });
     }
 
+    private void finishAppLoad(View entry) {
+        loadingApps = false;
+        routes.get(page).setNextFocusRightId(entry.getId());
+        // An early RIGHT should never jump to the action below the still-empty grid.
+        if (pendingEntry != null && pendingEntry.isFocused() && resumed) entry.requestFocus();
+        pendingEntry = null;
+        restoreContentFocus();
+    }
+
     private void loadAppBanner(int stamp, PackageManager manager, ResolveInfo app,
-                               ImageView artwork, int width, int height, int captionHeight) {
+                               AppBannerView artwork, int wordmark, int targetHeight) {
         art.execute(() -> {
             if (revision != stamp) return;
-            String packageName = app.activityInfo.packageName;
-            Drawable banner = app.activityInfo.loadBanner(manager);
-            int wordmark = banner == null ? UnifiedProviderWordmarks.forPackage(packageName) : 0;
-            Drawable icon = banner == null && wordmark == 0 ? app.loadIcon(manager) : null;
+            // Keep the glass visible. A full-bleed TV banner is the last fallback
+            // when the app has neither a transparent mark nor its own icon.
+            Drawable logo = wordmark != 0
+                    ? UnifiedProviderWordmarks.bannerLogo(getResources(), wordmark, targetHeight)
+                    : app.activityInfo.loadLogo(manager);
+            if (logo == null && app.getIconResource() == 0) logo = app.activityInfo.loadBanner(manager);
+            Drawable image = logo != null ? logo : app.loadIcon(manager);
             runOnUiThread(() -> {
                 if (!live(stamp)) return;
-                if (banner != null) {
-                    artwork.setImageDrawable(banner);
-                    return;
-                }
-                // Leave breathing room around square icons and wide wordmarks.
-                artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                int side = dp(width / (wordmark == 0 ? 5 : 8));
-                int inset = dp(height / 9);
-                artwork.setPadding(side, inset, side, dp(captionHeight / 2) + inset);
-                if (wordmark != 0) {
-                    artwork.setImageResource(wordmark);
-                    UnifiedProviderWordmarks.applyTint(artwork, wordmark);
-                } else {
-                    artwork.setImageDrawable(icon);
-                }
+                artwork.setImageDrawable(image);
+                UnifiedProviderWordmarks.applyTint(artwork, wordmark);
             });
         });
     }
@@ -1646,7 +1706,7 @@ public final class UnifiedCatalogActivity extends Activity {
         root.setBackground(StreamUi.panel(this));
         ImageView cover = new ImageView(this);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setBackground(StreamUi.shape(this, 0xFF302C34, 6, Color.TRANSPARENT));
+        cover.setBackground(StreamUi.shape(this, StreamUi.palette(this).button, 6, Color.TRANSPARENT));
         cover.setClipToOutline(true);
         root.addView(cover, new LinearLayout.LayoutParams(dp(157), dp(236)));
         LinearLayout right = StreamUi.column(this);
@@ -1665,7 +1725,11 @@ public final class UnifiedCatalogActivity extends Activity {
 
         TextView name = text(media.title, 25, StreamUi.WHITE, true);
         copy.addView(name);
-        copy.addView(text(metadata(media), 13, StreamUi.RATING, true));
+        LinearLayout metadata = new LinearLayout(this);
+        metadata.addView(text(kindAndYear(media), 13, StreamUi.readableAccent(this), true));
+        if (UnifiedCatalogPrefs.showRatings(this) && media.hasRating())
+            metadata.addView(text("  ·  ★ " + media.ratingText(), 13, StreamUi.RATING, true));
+        copy.addView(metadata);
         TextView synopsis = text(media.overview.isEmpty()
                 ? "Buscando sinopsis…" : media.overview, 14, StreamUi.WHITE, false);
         synopsis.setPadding(0, dp(13), 0, dp(11));
@@ -1679,6 +1743,7 @@ public final class UnifiedCatalogActivity extends Activity {
         copy.addView(platforms);
 
         LinearLayout buttons = new LinearLayout(this);
+        buttons.setClipChildren(false);
         buttons.setGravity(Gravity.CENTER_VERTICAL);
         TextView open = StreamUi.control(this, "Abrir título", R.drawable.uic_play, true, v -> {
             dialog.dismiss();
@@ -1783,6 +1848,7 @@ public final class UnifiedCatalogActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        pendingEntry = null;
         pendingFocusKey = null; // Back takes priority over a late async focus restoration.
         if (TvSpatialNavigation.inside(viewport, getCurrentFocus())) {
             routes.get(page).requestFocus();

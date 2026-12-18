@@ -94,13 +94,6 @@ final class TmdbPairingDialog {
             server.close();
             onDismiss.run();
         });
-        dialog.setOnShowListener(ignored -> {
-            dialog.getWindow().setBackgroundDrawable(StreamUi.panel(activity));
-            TextView close = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-            StreamUi.background(close, false, true);
-            close.setTextColor(StreamUi.WHITE);
-            close.setAllCaps(false);
-        });
         dialog.show();
         timer.start();
         server.start();
@@ -141,7 +134,16 @@ final class TmdbPairingDialog {
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[2048];
             for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
-            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            AmbientPalette colors = StreamUi.palette(context);
+            return new String(output.toByteArray(), StandardCharsets.UTF_8)
+                    .replace("%%BASE%%", AmbientPalette.hex(colors.backdrop))
+                    .replace("%%PANEL%%", AmbientPalette.hex(colors.panel))
+                    .replace("%%ACCENT%%", AmbientPalette.hex(colors.marker))
+                    .replace("%%TEXT%%", AmbientPalette.hex(colors.text))
+                    .replace("%%LIGHT%%", AmbientPalette.hex(colors.ambient))
+                    .replace("%%SECONDARY%%", AmbientPalette.hex(colors.secondary))
+                    .replace("%%SELECTED%%", AmbientPalette.hex(colors.selected))
+                    .replace("%%FOCUS%%", AmbientPalette.hex(colors.focused));
         }
     }
 

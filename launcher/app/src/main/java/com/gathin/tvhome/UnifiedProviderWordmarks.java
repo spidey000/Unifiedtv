@@ -1,6 +1,15 @@
 package com.gathin.tvhome;
 
+import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 
 /**
@@ -76,6 +85,44 @@ final class UnifiedProviderWordmarks {
                 width, height, android.graphics.Bitmap.Config.ARGB_8888);
         new android.graphics.Canvas(bitmap).drawText(name, 0, -metrics.ascent, paint);
         return new android.graphics.drawable.BitmapDrawable(context.getResources(), bitmap);
+    }
+
+    /** Decode only the resolution used by a 16:9 launcher cell, off the UI thread. */
+    static Drawable bannerLogo(Resources resources, int id, int targetHeight) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeResource(resources, id, options);
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = 1;
+        while (options.outHeight / (options.inSampleSize * 2) >= Math.max(1, targetHeight))
+            options.inSampleSize *= 2;
+        options.inMutable = true;
+        Bitmap mark = BitmapFactory.decodeResource(resources, id, options);
+        if (mark == null) return null;
+        // The bundled transparent PNGs are white. Color only their existing
+        // opaque areas, leaving the shared resource and catalog art untouched.
+        Canvas canvas = new Canvas(mark);
+        float w = mark.getWidth(), h = mark.getHeight();
+        Paint paint = new Paint();
+        paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+        if (id == R.drawable.uic_provider_youtube) {
+            paint.setColor(0xFFFF0033);
+            canvas.drawRect(0, 0, w / 3, h, paint);
+            paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OVER));
+            paint.setColor(Color.WHITE);
+            canvas.drawRect(.12f * w, .25f * h, .22f * w, .75f * h, paint);
+        } else if (id == R.drawable.uic_provider_prime) {
+            paint.setColor(0xFF00A8E1);
+            canvas.drawRect(0, 0, w / 2, h, paint);
+            canvas.drawRect(w / 2, .54f * h, w, h, paint);
+        } else if (id == R.drawable.uic_provider_hulu) {
+            canvas.drawColor(0xFF1CE783, PorterDuff.Mode.SRC_IN);
+        } else if (id == R.drawable.uic_provider_crunchyroll) {
+            canvas.drawColor(0xFFFF7326, PorterDuff.Mode.SRC_IN);
+        }
+        BitmapDrawable result = new BitmapDrawable(resources, mark);
+        result.setFilterBitmap(true);
+        return result;
     }
 
     static void applyTint(ImageView image, int resourceId) {
