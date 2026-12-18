@@ -49,6 +49,18 @@ def next_tag(version, commits):
     return "v%d.%d.%d" % numbers[bump]
 
 
+def release_tag(version, commits, requested):
+    automatic = next_tag(version, commits)
+    if not requested:
+        return automatic
+    explicit = semver(requested)
+    require(explicit is not None, "Release-Version must be a single canonical version tag")
+    minimum = semver(automatic)
+    require(explicit >= minimum and explicit[:2] == minimum[:2],
+            "Release-Version may skip patch numbers without changing the planned release series")
+    return requested
+
+
 def package_metadata(aapt, apk):
     badging = command(aapt, "dump", "badging", apk)
     info = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'",
@@ -88,7 +100,12 @@ def plan(args):
     sha = os.environ["GITHUB_SHA"]
     subprocess.run(["git", "merge-base", "--is-ancestor", base, sha], check=True)
     already_released = command("git", "rev-parse", f"{base}^{{commit}}").strip() == sha
-    tag = base if already_released else next_tag(semver(base), command("git", "log", "-z", "--format=%B", f"{base}..{sha}").split("\x00"))
+    tag = base
+    if not already_released:
+        commits = command("git", "log", "-z", "--format=%B", f"{base}..{sha}").split("\x00")
+        # Only the tip of trusted main can request an explicit patch number.
+        requested = command("git", "show", "-s", "--format=%(trailers:key=Release-Version,valueonly)", sha).strip()
+        tag = release_tag(semver(base), commits, requested)
     previous = None
     for old_tag in sorted(tags, key=semver, reverse=True):
         apks = [a["name"] for a in versions[old_tag]["assets"] if a["name"].lower().endswith(".apk")]
