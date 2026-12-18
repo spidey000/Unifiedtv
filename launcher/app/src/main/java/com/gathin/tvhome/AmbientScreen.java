@@ -53,7 +53,7 @@ final class AmbientScreen extends FrameLayout implements ViewTreeObserver.OnPreD
         canvas.scale(rx, ry);
         paint.setShader(shader);
         paint.setAlpha(opacity);
-        canvas.drawRect(-1, -1, 1, 1, paint);
+        canvas.drawCircle(0, 0, 1, paint);
         canvas.restoreToCount(saved);
     }
 
@@ -144,6 +144,10 @@ final class AmbientScreen extends FrameLayout implements ViewTreeObserver.OnPreD
             y -= location[1];
             int w = Math.round(view.getWidth() * view.getScaleX());
             int h = Math.round(view.getHeight() * view.getScaleY());
+            if (view.getParent() instanceof NavigationRail) {
+                NavigationRail rail = (NavigationRail) view.getParent();
+                w = Math.min(w, rail.visibleWidth() - view.getLeft());
+            }
             if (view != target) {
                 target = view;
                 fade.cancel();

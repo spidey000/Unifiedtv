@@ -174,6 +174,13 @@ def check_catalog_navigation():
                    for node in focused):
             raise AssertionError(f'{name}: expected {expected}, got {focused}')
 
+    # Reversing the rail animation during a key burst must keep the same card.
+    key(*([21, 22] * 4))
+    focused = [n for n in capture('catalog_rapid_rail') if n.get('focused') == 'true']
+    if not any(n.get('content-desc') == 'Prueba 1' for n in focused):
+        raise AssertionError('Rapid rail open/close lost the selected card')
+
+
 def display_ready(size, density):
     # Android 16 may reconnect ADB just after sys.boot_completed. Wait for the
     # window manager and the package manager before installing or sending input.

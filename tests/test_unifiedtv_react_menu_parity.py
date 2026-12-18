@@ -48,7 +48,10 @@ class ReactMenuParityTests(unittest.TestCase):
 
     def test_expanding_rail_preserves_content_and_reduces_motion(self):
         main = self.read("UnifiedCatalogActivity.java")
-        self.assertIn("resizeNavigation(rail, target)", main)
+        self.assertIn("revealNavigation(target)", main)
+        self.assertIn("rail.reveal(width)", main)
+        self.assertNotIn("rail.setLayoutParams", main)
+        self.assertIn("setClipBounds(clip)", self.read("NavigationRail.java"))
         self.assertNotIn("body.leftMargin = width", main)
         self.assertIn("if (!StreamUi.motionEnabled())", main)
         self.assertIn("railAnimation.setDuration(StreamUi.FOCUS_ANIM_MS)", main)

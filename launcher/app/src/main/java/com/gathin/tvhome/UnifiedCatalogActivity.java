@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -38,6 +39,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /** UnifiedTV main interface. Classic launcher components are not exposed. */
 public final class UnifiedCatalogActivity extends Activity {
@@ -51,7 +55,9 @@ public final class UnifiedCatalogActivity extends Activity {
     private int accent;
 
     private final ExecutorService data = Executors.newFixedThreadPool(3);
-    private final ExecutorService art = Executors.newFixedThreadPool(2);
+    private final ThreadPoolExecutor art = artworkPool(2);
+    private final ThreadPoolExecutor spotlightArt = artworkPool(1);
+    private final Rect visibleArtwork = new Rect();
     private final ExecutorService watchMeta = Executors.newFixedThreadPool(2);
     private final ExecutorService providerArt = Executors.newFixedThreadPool(2);
     private final Map<Page, TextView> routes = new LinkedHashMap<>();
@@ -71,7 +77,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private boolean focusWatchGrid;
     private String returnFocusKey, pendingFocusKey;
     private int returnScrollY;
-    private LinearLayout rail;
+    private NavigationRail rail;
     private View pendingEntry, lastPoster;
     private boolean loadingHero, loadingApps;
     private int loadingShelves;
@@ -256,8 +262,7 @@ public final class UnifiedCatalogActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setPadding(dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP),
                 dp(StreamUi.SAFE_HORIZONTAL_DP), dp(StreamUi.SAFE_VERTICAL_DP));
-        rail = StreamUi.column(this);
-        rail.setBackground(StreamUi.rail(this));
+        rail = new NavigationRail(this, dp(RAIL_COLLAPSED));
         rail.setPadding(dp(7), dp(10), dp(7), dp(10));
         TextView mark = text(getString(R.string.unifiedtv_name), 17, StreamUi.WHITE, true);
         StreamUi.icon(mark, R.drawable.uic_play);
@@ -289,7 +294,7 @@ public final class UnifiedCatalogActivity extends Activity {
         FrameLayout.LayoutParams body = new FrameLayout.LayoutParams(-1, -1);
         body.leftMargin = dp(RAIL_COLLAPSED);
         root.addView(viewport, body);
-        root.addView(rail, new FrameLayout.LayoutParams(dp(RAIL_COLLAPSED), -1, Gravity.LEFT));
+        root.addView(rail, new FrameLayout.LayoutParams(dp(railWidth()), -1, Gravity.LEFT));
         List<TextView> labels = new ArrayList<>(routes.values());
         labels.add(mark);
         labels.add(settings);
@@ -309,13 +314,13 @@ public final class UnifiedCatalogActivity extends Activity {
             for (TextView label : labels) label.setText(hasFocus ? label.getContentDescription() : "");
             int target = dp(hasFocus ? railWidth() : RAIL_COLLAPSED);
             if (!StreamUi.motionEnabled()) {
-                resizeNavigation(rail, target);
+                revealNavigation(target);
                 return;
             }
-            railAnimation = ValueAnimator.ofInt(rail.getLayoutParams().width, target);
+            railAnimation = ValueAnimator.ofInt(rail.visibleWidth(), target);
             railAnimation.setDuration(StreamUi.FOCUS_ANIM_MS);
             railAnimation.addUpdateListener(animation ->
-                    resizeNavigation(rail, (int) animation.getAnimatedValue()));
+                    revealNavigation((int) animation.getAnimatedValue()));
             railAnimation.start();
         };
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(railFocus);
@@ -348,19 +353,13 @@ public final class UnifiedCatalogActivity extends Activity {
         });
     }
 
-    /** Expand over the catalog so poster widths and focus positions stay fixed. */
-    private void resizeNavigation(LinearLayout rail, int width) {
-        android.view.ViewGroup.LayoutParams size = rail.getLayoutParams();
-        if (size.width != width) {
-            size.width = width;
-            rail.setLayoutParams(size);
-            // Fade the covered edge with the menu. Keep posters fixed and avoid a
-            // full-screen transparent draw while browsing the content.
-            int collapsed = dp(RAIL_COLLAPSED);
-            int travel = dp(railWidth()) - collapsed;
-            railShade.setAlpha(Math.round(255f * (width - collapsed) / travel));
-            viewport.setForeground(width == collapsed ? null : railShade);
-        }
+    /** Reveal the already laid-out menu without remeasuring the screen on each frame. */
+    private void revealNavigation(int width) {
+        rail.reveal(width);
+        int collapsed = dp(RAIL_COLLAPSED);
+        int travel = dp(railWidth()) - collapsed;
+        railShade.setAlpha(Math.round(255f * (width - collapsed) / travel));
+        viewport.setForeground(width == collapsed ? null : railShade);
     }
 
     private void clearRailListener() {
@@ -418,6 +417,9 @@ public final class UnifiedCatalogActivity extends Activity {
         if (spatial != null) spatial.setPreferredRail(routes.get(page));
         if (page != Page.WATCH) focusWatchGrid = false;
         int stamp = ++revision;
+        // Pending work on the page we left cannot update the new page.
+        art.getQueue().clear();
+        spotlightArt.getQueue().clear();
         for (Map.Entry<Page, TextView> entry : routes.entrySet()) {
             entry.getValue().setSelected(entry.getKey() == page);
             entry.getValue().setNextFocusRightId(View.NO_ID);
@@ -646,7 +648,8 @@ public final class UnifiedCatalogActivity extends Activity {
         final ImageView backdrop;
         final LinearLayout copy;
         final TextView title, score, meta, caption;
-        int index, count, artworkRequest;
+        int index, count;
+        volatile int artworkRequest;
         TextView watch, details;
         Runnable update;
 
@@ -740,8 +743,10 @@ public final class UnifiedCatalogActivity extends Activity {
             watch.setContentDescription("Ver ahora · " + current.title);
             details.setContentDescription("Más información · " + current.title);
             for (int i = 0; i < dots.size(); i++) dots.get(i).setSelected(i == index);
-            art.execute(() -> {
-                if (revision != stamp) return;
+            // Only the most recently selected backdrop waits behind the active request.
+            spotlightArt.getQueue().clear();
+            spotlightArt.execute(() -> {
+                if (revision != stamp || request != hero.artworkRequest) return;
                 Bitmap bitmap = current.backdrop.startsWith("/")
                         ? UnifiedCatalogApi.backdrop(this, current.backdrop)
                         : UnifiedCatalogApi.poster(this, current.poster);
@@ -1323,6 +1328,11 @@ public final class UnifiedCatalogActivity extends Activity {
         return poster;
     }
 
+    private static ThreadPoolExecutor artworkPool(int workers) {
+        return new ThreadPoolExecutor(workers, workers, 0, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>());
+    }
+
     private interface Artwork { Bitmap load(); }
 
     private void image(int stamp, ImageView target, Artwork loader) {
@@ -1332,7 +1342,7 @@ public final class UnifiedCatalogActivity extends Activity {
             if (value != null) runOnUiThread(() -> {
                 if (!live(stamp)) return;
                 target.setImageBitmap(value);
-                if (StreamUi.motionEnabled() && target.isAttachedToWindow()) {
+                if (StreamUi.motionEnabled() && target.getGlobalVisibleRect(visibleArtwork)) {
                     target.animate().cancel();
                     target.setAlpha(0f);
                     target.animate().alpha(1f).setDuration(StreamUi.ART_ANIM_MS).start();
@@ -1863,6 +1873,7 @@ public final class UnifiedCatalogActivity extends Activity {
         revision++;
         data.shutdownNow();
         art.shutdownNow();
+        spotlightArt.shutdownNow();
         watchMeta.shutdownNow();
         providerArt.shutdownNow();
         super.onDestroy();

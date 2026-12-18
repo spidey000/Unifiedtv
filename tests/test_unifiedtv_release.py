@@ -30,6 +30,16 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertEqual(release.next_tag(version, ["feat: a shelf", "fix(tv)!: change contract"]), "v1.0.0")
         self.assertEqual(release.next_tag(version, ["refactor: shelf\n\nBREAKING CHANGE: removes old option"]), "v1.0.0")
 
+    def test_explicit_version_can_skip_patches_without_overriding_release_series(self):
+        base = (0, 13, 4)
+        self.assertEqual(release.release_tag(base, ["perf: smoother focus"], ""), "v0.13.5")
+        self.assertEqual(release.release_tag(base, ["perf: smoother focus"], "v0.13.7"), "v0.13.7")
+        for invalid in ("v0.13.4", "v0.14.7", "v0.13.07", "v0.13.7\nv0.13.8"):
+            with self.subTest(tag=invalid), self.assertRaises(SystemExit):
+                release.release_tag(base, ["perf: smoother focus"], invalid)
+        with self.assertRaises(SystemExit):
+            release.release_tag(base, ["feat: new shelf"], "v0.13.7")
+
     def test_android_code_always_increments_from_previous_apk(self):
         self.assertEqual(release.next_code(None), 11000)
         self.assertEqual(release.next_code(11000), 11001)
