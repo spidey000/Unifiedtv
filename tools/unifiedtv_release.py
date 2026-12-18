@@ -135,6 +135,8 @@ def verify(args):
     require("sdkVersion:'26'" in badging and "targetSdkVersion:'34'" in badging, "Unexpected SDK levels")
     manifest = command(args.aapt, "dump", "xmltree", apk, "AndroidManifest.xml")
     require('"android.intent.category.LEANBACK_LAUNCHER"' in manifest, "Missing Android TV launcher category")
+    require('"androidx.profileinstaller.ProfileInstallReceiver"' in manifest,
+            "Missing ART profile installer")
     perm_output = command(args.aapt, "dump", "permissions", apk)
     permissions = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", perm_output, re.MULTILINE))
     require(REQUIRED_PERMISSIONS <= permissions <= ALLOWED_PERMISSIONS,
@@ -142,6 +144,13 @@ def verify(args):
             f"unexpected={sorted(permissions - ALLOWED_PERMISSIONS)}")
     with zipfile.ZipFile(apk) as archive:
         require(sum(entry.file_size for entry in archive.infolist()) < 50 * 1024 * 1024, "Expanded APK is too large")
+        for asset, magic in (("baseline.prof", b"pro\0"), ("baseline.profm", b"prm\0")):
+            path = "assets/dexopt/" + asset
+            require(path in archive.namelist(), "Missing ART profile asset: " + asset)
+            entry = archive.getinfo(path)
+            require(entry.compress_type == zipfile.ZIP_STORED and entry.file_size > 8
+                    and archive.read(entry).startswith(magic),
+                    "Invalid or compressed ART profile asset: " + asset)
         for entry in archive.infolist():
             require(not entry.filename.lower().endswith((".jks", ".keystore", ".p12", ".pfx", ".pkcs12")),
                     "A keystore file was packaged in the APK")

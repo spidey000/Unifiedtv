@@ -6,6 +6,17 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class UnifiedCatalogLayoutTest {
+    @Test public void blocksAppendWholeRowsAndKeepTheFinalPartialRowReachable() {
+        assertEquals(24, UnifiedCatalogLayout.gridBlockEnd(0, 60));
+        assertEquals(48, UnifiedCatalogLayout.gridBlockEnd(24, 60));
+        assertEquals(60, UnifiedCatalogLayout.gridBlockEnd(48, 60));
+        assertEquals(5, UnifiedCatalogLayout.gridBlockEnd(0, 5));
+        assertEquals(24, UnifiedCatalogLayout.gridBlockEnd(24, 24));
+        assertEquals(29, UnifiedCatalogLayout.below(23, 31));
+        assertEquals(30, UnifiedCatalogLayout.below(29, 31));
+        assertEquals(-1, UnifiedCatalogLayout.below(30, 31));
+    }
+
     @Test public void sixPostersFitButSeventhDoesNotEnterViewport() {
         int usable = 960 - 52 - 21 - 12;
         int width = UnifiedCatalogLayout.posterWidthDp(960, 52, 21, 12, 7);

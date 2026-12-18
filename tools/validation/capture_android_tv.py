@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -181,6 +182,73 @@ def check_catalog_navigation():
         raise AssertionError('Rapid rail open/close lost the selected card')
 
 
+def check_app_blocks():
+    """Install entries on the disposable TV so DPAD crosses an actual block boundary."""
+    tools = sdk / 'build-tools' / '34.0.0'
+    with tempfile.TemporaryDirectory(prefix='unifiedtv-grid-') as scratch:
+        root = Path(scratch)
+        signing_key = root / 'fixture.jks'
+        subprocess.run(['keytool', '-genkeypair', '-keystore', str(signing_key), '-storepass',
+                        'fixture-key', '-keypass', 'fixture-key', '-alias', 'fixture',
+                        '-keyalg', 'RSA', '-dname', 'CN=UnifiedTV CI fixture', '-validity', '2'],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        manifest = root / 'AndroidManifest.xml'
+        apks = []
+        for i in range(1, 32):
+            path = root / f'fixture{i:02}.apk'
+            manifest.write_text(f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                package="io.github.unifiedtv.fixture.block{i:02}">
+              <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+              <application android:label="ZZ Fixture {i:02}" android:hasCode="false">
+                <activity android:name="android.app.Activity" android:exported="true">
+                  <intent-filter>
+                    <action android:name="android.intent.action.MAIN"/>
+                    <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                  </intent-filter>
+                </activity>
+              </application>
+            </manifest>""")
+            subprocess.run([str(tools / 'aapt'), 'package', '-M', str(manifest), '-I',
+                            str(sdk / 'platforms/android-34/android.jar'), '-F', str(path)],
+                           check=True)
+            subprocess.run([str(tools / 'apksigner'), 'sign', '--ks', str(signing_key),
+                            '--ks-pass', 'pass:fixture-key', str(path)], check=True)
+            apks.append(path)
+        for start in range(0, len(apks), 8):
+            cmd('install-multi-package', *apks[start:start + 8])
+
+    cmd('shell', 'am', 'force-stop', pkg)
+    cmd('shell', 'am', 'start', '-W', '-n', component, '-a',
+        'com.gathin.tvhome.action.APP_LIBRARY')
+    key(22, 22, 22, 22, 22, 22, 20)
+    def focus(name):
+        return next(n for n in capture(name) if n.get('focused') == 'true')
+    before = focus('blocks_start').get('content-desc')
+    match = re.fullmatch(r'ZZ Fixture (\d+)', before)
+    if not match:
+        raise AssertionError(f'Expected an installed fixture, got {before}')
+    expected = f'ZZ Fixture {int(match[1]) + 18:02}'
+    key(20, 20, 20)
+    if focus('blocks_crossed').get('content-desc') != expected:
+        raise AssertionError('Crossing a block should keep the selected column')
+    key(19, 19, 19)
+    if focus('blocks_reversed').get('content-desc') != before:
+        raise AssertionError('UP should return through the previous block')
+    key(20, 20, 20, 20)
+    last = focus('blocks_last_row').get('content-desc')
+    if last != 'ZZ Fixture 31':
+        key(20)
+        last = focus('blocks_last_partial_row').get('content-desc')
+        if last != 'ZZ Fixture 31':
+            raise AssertionError('The final incomplete row must be reachable')
+    key(20)
+    if focus('blocks_footer').get('text') != 'Gestionar fuentes de streaming':
+        raise AssertionError('The footer should follow the final row')
+    key(19)
+    if focus('blocks_last_return').get('content-desc') != last:
+        raise AssertionError('UP from the footer should restore the same app')
+
+
 def display_ready(size, density):
     # Android 16 may reconnect ADB just after sys.boot_completed. Wait for the
     # window manager and the package manager before installing or sending input.
@@ -280,6 +348,7 @@ for label,width,height,density in [('720p',1280,720,213),('1080p',1920,1080,320)
                     capture(size+'_settings_'+section)
                 check_ambient_theme()
                 check_catalog_navigation()
+                check_app_blocks()
         finally:
             try:
                 cmd('emu','kill')
