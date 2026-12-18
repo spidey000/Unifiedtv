@@ -42,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntFunction;
 
 /** UnifiedTV main interface. Classic launcher components are not exposed. */
 public final class UnifiedCatalogActivity extends Activity {
@@ -83,11 +84,12 @@ public final class UnifiedCatalogActivity extends Activity {
     private int loadingShelves;
     private TextView reload;
     private Spotlight spotlightState;
+    private GridBlocks gridBlocks;
 
     private void restoreContentFocus() {
         if (pendingFocusKey == null) return;
         View target = pageBody.findViewWithTag(pendingFocusKey);
-        if (target == null) return; // Async shelf may not have arrived yet.
+        if (target == null || !target.isShown()) return; // Shelf or grid block not loaded yet.
         pendingFocusKey = null;
         target.post(() -> {
             if (!target.isAttachedToWindow()) return;
@@ -153,6 +155,8 @@ public final class UnifiedCatalogActivity extends Activity {
                 return true;
             }
             if (spotlightState != null && spotlightState.handle(focused, key)) return true;
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN && gridBlocks != null
+                    && gridBlocks.enterNextBlock(focused)) return true;
             if ((key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)
                     && isPoster(focused) && focused.getParent() instanceof LinearLayout
                     && focused.getParent().getParent() instanceof HorizontalScrollView) {
@@ -411,6 +415,7 @@ public final class UnifiedCatalogActivity extends Activity {
         pendingEntry = null;
         lastPoster = null;
         spotlightState = null;
+        gridBlocks = null;
         reload = null;
         loadingShelves = 0;
         loadingHero = false;
@@ -1256,56 +1261,123 @@ public final class UnifiedCatalogActivity extends Activity {
         });
     }
 
-    /** Fetch only artwork in and near the viewport, including when scrolling by D-pad. */
-    private void loadGridOnScroll(GridLayout grid, List<Runnable> loads) {
-        loadGridOnScroll(grid, loads, tileHeight() + UnifiedCatalogLayout.GRID_ROW_GAP_DP);
+    private static final class GridCard {
+        final FrameLayout view;
+        final Runnable artwork;
+
+        GridCard(FrameLayout view, Runnable artwork) {
+            this.view = view;
+            this.artwork = artwork;
+        }
     }
 
-    /** App banners and posters have different row heights but identical vertical scrolling. */
-    private void loadGridOnScroll(GridLayout grid, List<Runnable> loads, int rowStrideDp) {
-        Runnable preload = () -> {
-            if (grid.getParent() == null) return;
-            int stride = dp(rowStrideDp);
-            int top = scroll.getScrollY() - grid.getTop();
-            int firstRow = Math.max(0, top / stride - 1);
-            int lastRow = Math.max(firstRow,
-                    (top + scroll.getHeight()) / stride + 1);
-            int end = Math.min(loads.size(), (lastRow + 1) * UnifiedCatalogLayout.COLUMNS);
-            for (int i = firstRow * UnifiedCatalogLayout.COLUMNS; i < end; i++) loads.get(i).run();
-        };
-        scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> preload.run());
-        grid.post(preload);
-    }
+    /** Mount whole rows ahead of the viewport and retain already visited focus targets. */
+    private final class GridBlocks {
+        final GridLayout grid;
+        final ScrollView owner = scroll;
+        final int stamp, count, stride;
+        final float focusScale;
+        final View footer;
+        final IntFunction<GridCard> create;
+        final List<GridCard> cards = new ArrayList<>();
+        private boolean preloadPosted;
 
-    private void connectGridFocus(List<FrameLayout> cards, List<Runnable> loads) {
-        connectGridFocus(cards, loads, 1.015f, null);
-    }
+        GridBlocks(GridLayout grid, int stamp, int count, int strideDp, float focusScale,
+                   View footer, IntFunction<GridCard> create) {
+            this.grid = grid;
+            this.stamp = stamp;
+            this.count = count;
+            this.stride = dp(strideDp);
+            this.focusScale = focusScale;
+            this.footer = footer;
+            this.create = create;
+        }
 
-    /** Distinct focus scale for the 16:9 app launcher; poster focus stays unchanged. */
-    private void connectGridFocus(List<FrameLayout> cards, List<Runnable> loads,
-                                  float focusScale, View footer) {
-        for (int i = 0; i < cards.size(); i++) {
-            FrameLayout card = cards.get(i);
-            int column = UnifiedCatalogLayout.column(i);
-            if (column > 0) card.setNextFocusLeftId(cards.get(i - 1).getId());
-            if (column < UnifiedCatalogLayout.COLUMNS - 1 && i + 1 < cards.size())
-                card.setNextFocusRightId(cards.get(i + 1).getId());
-            else card.setNextFocusRightId(card.getId());
-            if (i >= UnifiedCatalogLayout.COLUMNS)
-                card.setNextFocusUpId(cards.get(i - UnifiedCatalogLayout.COLUMNS).getId());
-            int below = UnifiedCatalogLayout.below(i, cards.size());
-            if (below >= 0) card.setNextFocusDownId(cards.get(below).getId());
-            else if (footer != null) card.setNextFocusDownId(footer.getId());
-            final int index = i;
+        void start(IntFunction<String> tagAt) {
+            gridBlocks = this;
+            append();
+            owner.setOnScrollChangeListener((view, x, y, oldX, oldY) -> schedulePreload());
+            schedulePreload();
+            String key = pendingFocusKey;
+            if (key == null) return;
+            int index = footer != null && key.equals(footer.getTag()) ? count - 1 : -1;
+            if (index < 0) {
+                for (int i = 0; i < count; i++) {
+                    if (key.equals(tagAt.apply(i))) {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+            if (index >= cards.size()) restoreBlock(key, index);
+            else restoreContentFocus();
+        }
+
+        private void restoreBlock(String key, int index) {
+            grid.postOnAnimation(() -> {
+                if (!live(stamp) || !key.equals(pendingFocusKey)) return;
+                if (index >= cards.size()) append();
+                if (index >= cards.size()) restoreBlock(key, index);
+                else restoreContentFocus();
+            });
+        }
+
+        private void append() {
+            int start = cards.size();
+            int end = UnifiedCatalogLayout.gridBlockEnd(start, count);
+            for (int i = start; i < end; i++) cards.add(create.apply(i));
+            if (footer != null) footer.setVisibility(end == count ? View.VISIBLE : View.GONE);
+            // The previous last row now points down into the new block.
+            for (int i = Math.max(0, start - UnifiedCatalogLayout.COLUMNS); i < end; i++)
+                connect(i);
+        }
+
+        private void connect(int index) {
+            FrameLayout card = cards.get(index).view;
+            int column = UnifiedCatalogLayout.column(index);
+            if (column > 0) card.setNextFocusLeftId(cards.get(index - 1).view.getId());
+            boolean right = column + 1 < UnifiedCatalogLayout.COLUMNS && index + 1 < cards.size();
+            card.setNextFocusRightId(right ? cards.get(index + 1).view.getId() : card.getId());
+            if (index >= UnifiedCatalogLayout.COLUMNS)
+                card.setNextFocusUpId(cards.get(index - UnifiedCatalogLayout.COLUMNS).view.getId());
+            int below = UnifiedCatalogLayout.below(index, count);
+            card.setNextFocusDownId(below >= 0 && below < cards.size() ? cards.get(below).view.getId()
+                    : below < 0 && footer != null ? footer.getId() : View.NO_ID);
             card.setOnFocusChangeListener((view, focused) -> {
                 StreamUi.zoom(view, focused, focusScale, dp(3));
-                if (focused) {
-                    // UP on the full-width action returns to the same column we came from.
-                    if (below < 0 && footer != null) footer.setNextFocusUpId(card.getId());
-                    loads.get(index).run();
-                    int end = Math.min(loads.size(), index + UnifiedCatalogLayout.COLUMNS + 1);
-                    for (int next = index + 1; next < end; next++) loads.get(next).run();
-                }
+                if (!focused) return;
+                if (below < 0 && footer != null) footer.setNextFocusUpId(card.getId());
+                int end = Math.min(cards.size(), index + UnifiedCatalogLayout.COLUMNS + 1);
+                for (int next = index; next < end; next++) cards.get(next).artwork.run();
+                schedulePreload();
+            });
+        }
+
+        boolean enterNextBlock(View focused) {
+            if (cards.size() == count || focused.getParent() != grid) return false;
+            int index = grid.indexOfChild(focused);
+            int next = UnifiedCatalogLayout.below(index, count);
+            if (next < cards.size()) return false;
+            append();
+            schedulePreload();
+            return cards.get(next).view.requestFocus();
+        }
+
+        private void schedulePreload() {
+            if (preloadPosted) return;
+            preloadPosted = true;
+            grid.postOnAnimation(() -> {
+                preloadPosted = false;
+                if (!live(stamp) || !grid.isAttachedToWindow() || owner.getHeight() == 0) return;
+                int top = owner.getScrollY() - grid.getTop() - grid.getPaddingTop();
+                int bottom = top + owner.getHeight();
+                int loadedHeight = stride * (UnifiedCatalogLayout.row(cards.size() - 1) + 1);
+                if (cards.size() < count && bottom + stride >= loadedHeight) append();
+                int firstRow = Math.max(0, top / stride - 1);
+                int lastRow = Math.max(firstRow, bottom / stride + 1);
+                int end = Math.min(cards.size(), (lastRow + 1) * UnifiedCatalogLayout.COLUMNS);
+                for (int i = firstRow * UnifiedCatalogLayout.COLUMNS; i < end; i++)
+                    cards.get(i).artwork.run();
             });
         }
     }
@@ -1444,66 +1516,79 @@ public final class UnifiedCatalogActivity extends Activity {
                     else line.addView(text("Ningún título disponible cumple los ajustes de Seguir viendo.", 15, StreamUi.DIM, false));
                     return;
                 }
-                List<Runnable> loads = new ArrayList<>();
-                List<FrameLayout> cards = new ArrayList<>();
-                int count = fullGrid ? items.size() : Math.min(24, items.size());
-                if (!fullGrid) loadOnScroll(line, loads, coverWidth() + CARD_GAP);
-                for (int i = 0; i < count; i++) {
-                    UnifiedWatchNext.Entry item = items.get(i);
-                    FrameLayout card = fullGrid
-                            ? gridTile(grid, i, () -> UnifiedWatchNext.open(this, item))
-                            : mediaTile(line, i, () -> UnifiedWatchNext.open(this, item));
-                    card.setTag("watch:" + item.providerPackage + ":" + item.intentUri);
-                    cards.add(card);
-                    // Short press opens the publisher's own item intent. Long press
-                    // resolves a richer TMDB information sheet without playing media.
-                    card.setOnLongClickListener(v -> { watchDetails(item); return true; });
-                    ImageView artwork = tileArt(card);
-                    TextView score = ratingSlot(card);
-                    LinearLayout copy = caption(card);
-                    TextView title = posterTitle(item.title);
-                    copy.addView(title);
-                    providerName(copy, item.source);
-                    card.setContentDescription(item.title + " · " + item.source
-                            + (item.progress() < 0 ? "" : " · " + item.progress() + "%"));
-                    TextView episode = singleLine(item.episode, 9, StreamUi.DIM, false);
-                    if (item.progress() >= 0) {
-                        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-                        progress.setMax(100);
-                        progress.setProgress(item.progress());
-                        progress.setProgressTintList(ColorStateList.valueOf(StreamUi.visibleAccent(this)));
-                        progress.setProgressBackgroundTintList(
-                                ColorStateList.valueOf(StreamUi.palette(this).button));
-                        LinearLayout meter = new LinearLayout(this);
-                        meter.setGravity(Gravity.CENTER_VERTICAL);
-                        if (!item.episode.isEmpty()) {
-                            episode.setPadding(dp(2), 0, dp(7), 0);
-                            meter.addView(episode);
-                        }
-                        meter.addView(progress, new LinearLayout.LayoutParams(0, dp(4), 1));
-                        TextView percent = text(item.progress() + "%", 9, StreamUi.DIM, false);
-                        percent.setPadding(dp(6), 0, 0, 0);
-                        meter.addView(percent);
-                        copy.addView(meter);
-                    } else if (!item.episode.isEmpty()) {
-                        copy.addView(singleLine(item.episode, 9, StreamUi.DIM, false));
-                    }
-                    Runnable loadArtwork = once(() -> watchImage(stamp, item, card, artwork, score));
-                    loads.add(loadArtwork);
-                    if (!fullGrid) bindTileFocus(card, loads, i, episode);
-                }
-                restoreContentFocus();
-                if (!fullGrid) finishCarousel(line);
                 if (fullGrid) {
-                    connectGridFocus(cards, loads);
-                    loadGridOnScroll(grid, loads);
-                    if (focusWatchGrid && !cards.isEmpty()) {
+                    GridBlocks blocks = new GridBlocks(grid, stamp, items.size(),
+                            tileHeight() + UnifiedCatalogLayout.GRID_ROW_GAP_DP, 1.015f, null, index -> {
+                        UnifiedWatchNext.Entry item = items.get(index);
+                        FrameLayout card = gridTile(grid, index, () -> UnifiedWatchNext.open(this, item));
+                        return bindWatchCard(stamp, item, card, null, index);
+                    });
+                    blocks.start(index -> watchTag(items.get(index)));
+                    if (focusWatchGrid) {
                         focusWatchGrid = false;
-                        cards.get(0).requestFocus();
+                        blocks.cards.get(0).view.requestFocus();
                     }
+                } else {
+                    List<Runnable> loads = new ArrayList<>();
+                    loadOnScroll(line, loads, coverWidth() + CARD_GAP);
+                    for (int i = 0; i < Math.min(24, items.size()); i++) {
+                        UnifiedWatchNext.Entry item = items.get(i);
+                        FrameLayout card = mediaTile(line, i, () -> UnifiedWatchNext.open(this, item));
+                        bindWatchCard(stamp, item, card, loads, i);
+                    }
+                    finishCarousel(line);
+                    restoreContentFocus();
                 }
             });
         });
+    }
+
+    private static String watchTag(UnifiedWatchNext.Entry item) {
+        return "watch:" + item.providerPackage + ":" + item.intentUri;
+    }
+
+    private GridCard bindWatchCard(int stamp, UnifiedWatchNext.Entry item, FrameLayout card,
+                                   List<Runnable> carouselLoads, int index) {
+        card.setTag(watchTag(item));
+        // Short press opens the publisher's own item intent. Long press
+        // resolves a richer TMDB information sheet without playing media.
+        card.setOnLongClickListener(v -> { watchDetails(item); return true; });
+        ImageView artwork = tileArt(card);
+        TextView score = ratingSlot(card);
+        LinearLayout copy = caption(card);
+        TextView title = posterTitle(item.title);
+        copy.addView(title);
+        providerName(copy, item.source);
+        card.setContentDescription(item.title + " · " + item.source
+                + (item.progress() < 0 ? "" : " · " + item.progress() + "%"));
+        TextView episode = singleLine(item.episode, 9, StreamUi.DIM, false);
+        if (item.progress() >= 0) {
+            ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progress.setMax(100);
+            progress.setProgress(item.progress());
+            progress.setProgressTintList(ColorStateList.valueOf(StreamUi.visibleAccent(this)));
+            progress.setProgressBackgroundTintList(
+                    ColorStateList.valueOf(StreamUi.palette(this).button));
+            LinearLayout meter = new LinearLayout(this);
+            meter.setGravity(Gravity.CENTER_VERTICAL);
+            if (!item.episode.isEmpty()) {
+                episode.setPadding(dp(2), 0, dp(7), 0);
+                meter.addView(episode);
+            }
+            meter.addView(progress, new LinearLayout.LayoutParams(0, dp(4), 1));
+            TextView percent = text(item.progress() + "%", 9, StreamUi.DIM, false);
+            percent.setPadding(dp(6), 0, 0, 0);
+            meter.addView(percent);
+            copy.addView(meter);
+        } else if (!item.episode.isEmpty()) {
+            copy.addView(singleLine(item.episode, 9, StreamUi.DIM, false));
+        }
+        Runnable loadArtwork = once(() -> watchImage(stamp, item, card, artwork, score));
+        if (carouselLoads != null) {
+            carouselLoads.add(loadArtwork);
+            bindTileFocus(card, carouselLoads, index, episode);
+        }
+        return new GridCard(card, loadArtwork);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
@@ -1614,9 +1699,9 @@ public final class UnifiedCatalogActivity extends Activity {
                     finishAppLoad(manage);
                     return;
                 }
-                List<FrameLayout> cards = new ArrayList<>();
-                List<Runnable> loads = new ArrayList<>();
-                for (int i = 0; i < sorted.size(); i++) {
+                GridBlocks blocks = new GridBlocks(grid, stamp, sorted.size(),
+                        UnifiedCatalogLayout.appRowStrideDp(bannerWidth),
+                        UnifiedCatalogLayout.appFocusScale(bannerWidth), manage, i -> {
                     ResolveInfo app = sorted.get(i);
                     String appName = labels.get(i);
                     String packageName = app.activityInfo.packageName;
@@ -1661,15 +1746,11 @@ public final class UnifiedCatalogActivity extends Activity {
                     artwork.setPadding(side, dp(bannerHeight / 7), side, bottom);
                     card.addView(artwork, new FrameLayout.LayoutParams(-1, -1));
                     card.addView(label, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-                    cards.add(card);
-                    loads.add(once(() -> loadAppBanner(stamp, manager, app, artwork, mark,
-                            dp(bannerHeight / 2))));
-                }
-                // LEFT/RIGHT stay within each row; DOWN scrolls to the next six apps.
-                connectGridFocus(cards, loads, UnifiedCatalogLayout.appFocusScale(bannerWidth), manage);
-                finishAppLoad(cards.get(0));
-                loadGridOnScroll(grid, loads,
-                        UnifiedCatalogLayout.appRowStrideDp(bannerWidth));
+                    return new GridCard(card, once(() -> loadAppBanner(stamp, manager, app,
+                            artwork, mark, dp(bannerHeight / 2))));
+                });
+                blocks.start(i -> "app:" + sorted.get(i).activityInfo.packageName);
+                finishAppLoad(blocks.cards.get(0).view);
             });
         });
     }

@@ -44,6 +44,21 @@ control enfocado al desplazar la lista. La ampliación de las apps llega al
 y la luz cambia de posición de inmediato, sin ampliar la tarjeta. Los recursos
 visibles y cercanos se cargan fuera del hilo principal.
 
+## Carga de cuadrículas
+
+Apps y fuentes y Seguir viendo crean cuatro filas (hasta 24 tarjetas) al
+entrar. Los bloques siguientes se montan al acercarse con el mando o el
+desplazamiento táctil. Las filas visitadas se conservan hasta salir de la
+pantalla para poder volver al mismo control. En Apps y fuentes, la gestión
+de fuentes aparece tras el último bloque. El patrón de carga por bloques
+sigue el ejemplo de la [cuadrícula de Jellyfin](https://github.com/jellyfin/jellyfin-androidtv/pull/903).
+
+El archivo `launcher/app/src/main/baseline-prof.txt` recoge rutas de arranque,
+entrada a la biblioteca, foco y dibujo. R8 adapta las reglas a la APK de
+lanzamiento. AndroidX ProfileInstaller instala el perfil tras el primer
+inicio, también en instalaciones desde la APK. ART decide cuándo compilar
+los métodos perfilados.
+
 ## Validación
 
 `UnifiedCatalogLayoutTest` comprueba las proporciones y el espacio para el

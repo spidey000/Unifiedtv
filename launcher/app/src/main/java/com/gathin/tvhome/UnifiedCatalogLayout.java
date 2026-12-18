@@ -4,6 +4,11 @@ package com.gathin.tvhome;
 final class UnifiedCatalogLayout {
     static final int COLUMNS = 6;
     static final int GRID_ROW_GAP_DP = 12;
+    private static final int GRID_BLOCK_ROWS = 4;
+
+    static int gridBlockEnd(int loaded, int count) {
+        return loaded + Math.min(GRID_BLOCK_ROWS * COLUMNS, count - loaded);
+    }
 
     /** Separate landscape app banners from 2:3 content posters. */
     static final int APP_FOCUS_INSET_X_DP = 5;
