@@ -59,6 +59,7 @@ public final class UnifiedCatalogActivity extends Activity {
     private TvSpatialNavigation spatial;
     private ViewTreeObserver.OnGlobalFocusChangeListener railFocus;
     private ValueAnimator railAnimation;
+    private GradientDrawable railShade;
     private ScrollView scroll;
     private LinearLayout pageBody;
     private Page page = Page.HOME;
@@ -278,6 +279,11 @@ public final class UnifiedCatalogActivity extends Activity {
         styleRailControl(settings);
         rail.addView(settings, new LinearLayout.LayoutParams(-1, dp(33)));
         viewport = new FrameLayout(this);
+        int base = StreamUi.palette(this).backdrop;
+        railShade = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{base, AmbientPalette.alpha(base, 241), AmbientPalette.alpha(base, 150),
+                        AmbientPalette.alpha(base, 60), AmbientPalette.alpha(base, 12),
+                        AmbientPalette.alpha(base, 0)});
         viewport.setClipChildren(false);
         viewport.setClipToPadding(false);
         FrameLayout.LayoutParams body = new FrameLayout.LayoutParams(-1, -1);
@@ -348,8 +354,13 @@ public final class UnifiedCatalogActivity extends Activity {
         if (size.width != width) {
             size.width = width;
             rail.setLayoutParams(size);
+            // Fade the covered edge with the menu. Keep posters fixed and avoid a
+            // full-screen transparent draw while browsing the content.
+            int collapsed = dp(RAIL_COLLAPSED);
+            int travel = dp(railWidth()) - collapsed;
+            railShade.setAlpha(Math.round(255f * (width - collapsed) / travel));
+            viewport.setForeground(width == collapsed ? null : railShade);
         }
-
     }
 
     private void clearRailListener() {

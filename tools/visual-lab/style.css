@@ -110,6 +110,15 @@
             radial-gradient(ellipse 24% 13% at 64% 70%,color-mix(in srgb,var(--edge) 24%,transparent),transparent);
 }
 .main-viewport,.settings-content { position:relative; }
+.main-shell::after {
+ content:''; position:absolute; inset:54px 80px 54px 184px; z-index:5; pointer-events:none;
+ background:linear-gradient(90deg,var(--bg),color-mix(in srgb,var(--bg) 95%,transparent) 20%,
+      color-mix(in srgb,var(--bg) 59%,transparent) 40%,color-mix(in srgb,var(--bg) 24%,transparent) 60%,
+      color-mix(in srgb,var(--bg) 5%,transparent) 80%,transparent);
+ opacity:0; transition:opacity 180ms ease;
+}
+.main-shell:has(.main-nav.expanded, .main-nav:focus-within)::after { opacity:1; }
+@media(prefers-reduced-motion:reduce) { .main-shell::after { transition:none; } }
 .main-nav,.settings-sidebar {
  background:linear-gradient(150deg,var(--rail),color-mix(in srgb,var(--rail) 94%,var(--edge)));
  box-shadow:inset 0 0 0 1px #ffffff15; border-radius:12px;
